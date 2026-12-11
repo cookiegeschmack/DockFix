@@ -222,10 +222,11 @@ func setMode(_ id: CGDirectDisplayID, _ mode: CGDisplayMode) -> Bool {
 }
 
 /// Setzt alle externen Monitore auf einen Modus innerhalb der Grenzen. Gibt die Zahl der Umstellungen zurück.
+/// Monitore in `skipping` bleiben unberührt (sie werden von einem Profil gesteuert).
 @discardableResult
-func enforceLimits(_ c: Config) -> Int {
+func enforceLimits(_ c: Config, skipping: Set<CGDirectDisplayID> = []) -> Int {
     var changed = 0
-    for id in externalDisplays() {
+    for id in externalDisplays() where !skipping.contains(id) {
         guard let current = CGDisplayCopyDisplayMode(id) else { continue }
         let name = displayName(id)
         if fits(current, c) { continue }
@@ -257,19 +258,220 @@ func snapshot() -> String {
 }
 
 /// Alle Monitore als einfache Werte (für das Statusfenster).
-func displayStates() -> [[String: Any]] {
+/// Mit `modesFor` bekommen externe Monitore zusätzlich ihre Modusliste (für die Auswahl).
+func displayStates(modesFor config: Config? = nil) -> [[String: Any]] {
     onlineDisplays().compactMap { id in
         guard let m = CGDisplayCopyDisplayMode(id) else { return nil }
-        return [
+        let builtin = CGDisplayIsBuiltin(id) != 0
+        var state: [String: Any] = [
             "name": displayName(id),
-            "builtin": CGDisplayIsBuiltin(id) != 0,
+            "key": displayKey(id),
+            "builtin": builtin,
+            "label": modeLabel(m),
             "look": "\(m.width)×\(m.height)",
             "signal": "\(m.pixelWidth)×\(m.pixelHeight)",
             "hidpi": m.pixelWidth != m.width,
             "hz": hzText(m),
             "gbps": (estimatedGbps(m) * 10).rounded() / 10,
+            "mode": modeID(m),
         ]
+        if let config, !builtin {
+            state["modes"] = uniqueModes(id).map { mode -> [String: Any] in
+                ["id": modeID(mode), "label": modeLabel(mode), "overLimit": !fits(mode, config)]
+            }
+        }
+        return state
     }
+}
+
+// MARK: - Profile (Auflösung und Hz pro Monitor merken)
+
+let profilesURL = home.appendingPathComponent(".config/dockfix/profiles.json")
+
+/// Kennung eines Monitors aus Hersteller-, Modell- und Seriennummer (EDID).
+/// Bleibt gleich nach Aus- und Einstecken, Neustart oder Kabelwechsel.
+func displayKey(_ id: CGDirectDisplayID) -> String {
+    String(format: "%04X-%04X-%08X", CGDisplayVendorNumber(id), CGDisplayModelNumber(id), CGDisplaySerialNumber(id))
+}
+
+/// Eindeutige Bezeichnung eines Modus (für Auswahllisten).
+func modeID(_ m: CGDisplayMode) -> String {
+    "\(m.width)x\(m.height)|\(m.pixelWidth)x\(m.pixelHeight)|" + String(format: "%.2f", m.refreshRate)
+}
+
+func modeLabel(width: Int, height: Int, pixelWidth: Int, hz: Double) -> String {
+    let hidpi = pixelWidth != width ? " HiDPI" : ""
+    return "\(width) × \(height)\(hidpi) · \(hzLabel(hz))"
+}
+
+func modeLabel(_ m: CGDisplayMode) -> String {
+    modeLabel(width: m.width, height: m.height, pixelWidth: m.pixelWidth, hz: m.refreshRate)
+}
+
+/// „144 Hz“ bzw. „59,94 Hz“ (deutsche Schreibweise für die Oberfläche).
+func hzLabel(_ hz: Double) -> String {
+    guard hz > 0 else { return "? Hz" }
+    let rounded = (hz * 100).rounded() / 100
+    if rounded == rounded.rounded() { return String(format: "%.0f Hz", rounded) }
+    return String(format: "%.2f Hz", rounded).replacingOccurrences(of: ".", with: ",")
+}
+
+/// Nutzbare Modi ohne Doppelte, sortiert: große Ansicht zuerst, dann schärfer, dann mehr Hz.
+func uniqueModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
+    var seen = Set<String>()
+    return usableModes(id)
+        .sorted {
+            if $0.width * $0.height != $1.width * $1.height { return $0.width * $0.height > $1.width * $1.height }
+            if $0.pixelWidth != $1.pixelWidth { return $0.pixelWidth > $1.pixelWidth }
+            return $0.refreshRate > $1.refreshRate
+        }
+        .filter { seen.insert(modeID($0)).inserted }
+}
+
+func findMode(_ id: CGDirectDisplayID, modeID wanted: String) -> CGDisplayMode? {
+    usableModes(id).first { modeID($0) == wanted }
+}
+
+/// Externe Monitore nach Kennung.
+func externalsByKey() -> [String: CGDirectDisplayID] {
+    var map: [String: CGDirectDisplayID] = [:]
+    for id in externalDisplays() where map[displayKey(id)] == nil { map[displayKey(id)] = id }
+    return map
+}
+
+struct ProfileDisplay: Codable, Equatable {
+    var key: String
+    var name: String
+    /// Ansicht („sieht aus wie“)
+    var width: Int
+    var height: Int
+    /// Tatsächliches Signal
+    var pixelWidth: Int
+    var pixelHeight: Int
+    var hz: Double
+
+    init(id: CGDirectDisplayID, mode: CGDisplayMode) {
+        key = displayKey(id)
+        name = displayName(id)
+        width = mode.width
+        height = mode.height
+        pixelWidth = mode.pixelWidth
+        pixelHeight = mode.pixelHeight
+        hz = (mode.refreshRate * 100).rounded() / 100
+    }
+
+    func sameSize(_ m: CGDisplayMode) -> Bool {
+        m.width == width && m.height == height && m.pixelWidth == pixelWidth && m.pixelHeight == pixelHeight
+    }
+
+    func matches(_ m: CGDisplayMode) -> Bool { sameSize(m) && abs(m.refreshRate - hz) < 0.6 }
+
+    var summary: String { "\(name): \(modeLabel(width: width, height: height, pixelWidth: pixelWidth, hz: hz))" }
+}
+
+struct Profile: Codable {
+    var name: String
+    /// Automatisch wiederherstellen, sobald alle Monitore des Profils verbunden sind.
+    var auto: Bool
+    var displays: [ProfileDisplay]
+
+    init(name: String, auto: Bool = true, displays: [ProfileDisplay]) {
+        self.name = name
+        self.auto = auto
+        self.displays = displays
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? true
+        displays = try c.decodeIfPresent([ProfileDisplay].self, forKey: .displays) ?? []
+    }
+
+    /// Sind alle Monitore dieses Profils verbunden?
+    func covers(_ keys: Set<String>) -> Bool { !displays.isEmpty && displays.allSatisfy { keys.contains($0.key) } }
+}
+
+struct ProfileStore: Codable {
+    /// Zuletzt gewähltes Profil (hat Vorrang, wenn mehrere passen)
+    var active: String?
+    var profiles: [Profile] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        active = try c.decodeIfPresent(String.self, forKey: .active)
+        profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) ?? []
+    }
+}
+
+func loadProfiles() -> ProfileStore {
+    guard let data = try? Data(contentsOf: profilesURL) else { return ProfileStore() }
+    if let store = try? JSONDecoder().decode(ProfileStore.self, from: data) { return store }
+    log("Profil-Datei \(profilesURL.path) ist fehlerhaft und wird ignoriert.")
+    return ProfileStore()
+}
+
+func saveProfiles(_ store: ProfileStore) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    guard let data = try? encoder.encode(store) else { return }
+    try? FileManager.default.createDirectory(
+        at: profilesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: profilesURL, options: .atomic)
+}
+
+/// Welches Profil gilt für die verbundenen Monitore? Nur Profile mit „automatisch“.
+/// Das zuletzt gewählte hat Vorrang, sonst das mit den meisten Monitoren.
+func chooseProfile(_ store: ProfileStore, connected keys: Set<String>) -> Profile? {
+    let candidates = store.profiles.filter { $0.auto && $0.covers(keys) }
+    if let name = store.active, let p = candidates.first(where: { $0.name == name }) { return p }
+    return candidates.max { $0.displays.count < $1.displays.count }
+}
+
+/// Stellt einen Monitor auf den Modus aus dem Profil. Gibt true zurück, wenn umgestellt wurde.
+/// Gibt es den Modus nicht (z. B. anderes Kabel), nimmt DockFix dieselbe Auflösung mit der nächstniedrigeren Hz-Zahl.
+@discardableResult
+func applyProfileEntry(_ entry: ProfileDisplay, to id: CGDirectDisplayID, profileName: String) -> Bool {
+    guard let current = CGDisplayCopyDisplayMode(id) else { return false }
+    if entry.matches(current) { return false }
+    let sameSize = usableModes(id).filter { entry.sameSize($0) }
+    let exact = sameSize.filter { entry.matches($0) }
+        .min { abs($0.refreshRate - entry.hz) < abs($1.refreshRate - entry.hz) }
+    let fallback = sameSize.filter { $0.refreshRate <= entry.hz + 0.6 }.max { $0.refreshRate < $1.refreshRate }
+    guard let target = exact ?? fallback else {
+        log("Profil „\(profileName)“: \(entry.summary) bietet der Monitor gerade nicht an.")
+        return false
+    }
+    if modeID(target) == modeID(current) { return false }
+    if exact == nil { log("Profil „\(profileName)“: \(entry.summary) gerade nicht möglich, nehme \(modeLabel(target)).") }
+    log("Profil „\(profileName)“: \(displayName(id)): \(describe(current)) → \(describe(target))")
+    if setMode(id, target) { return true }
+    log("Profil „\(profileName)“: Umschalten bei \(displayName(id)) fehlgeschlagen.")
+    return false
+}
+
+/// Profil und Sparmodus anwenden: Monitore im passenden Profil bekommen ihren gespeicherten Modus,
+/// alle übrigen begrenzt der Sparmodus (ab der eingestellten Anzahl externer Monitore).
+@discardableResult
+func applyProfileAndLimits(_ config: Config) -> (profile: Profile?, changed: Int) {
+    let externals = externalDisplays()
+    let byKey = externalsByKey()
+    let profile = chooseProfile(loadProfiles(), connected: Set(byKey.keys))
+    var covered = Set<CGDirectDisplayID>()
+    var changed = 0
+    if let profile {
+        for entry in profile.displays {
+            guard let id = byKey[entry.key] else { continue }
+            covered.insert(id)
+            if applyProfileEntry(entry, to: id, profileName: profile.name) { changed += 1 }
+        }
+    }
+    if externals.count >= config.minExternalDisplays {
+        changed += enforceLimits(config, skipping: covered)
+    }
+    return (profile, changed)
 }
 
 // MARK: - Reparatur (Monitore schlafen legen und wecken)
@@ -313,6 +515,8 @@ final class Watcher {
     var pending: DispatchWorkItem?
     var lidResync: DispatchWorkItem?
     var lidClosed: Bool?
+    /// Profil, das gerade für die verbundenen Monitore gilt
+    var activeProfileName: String?
     var timer: Timer?
     /// Wird nach jeder Prüfung aufgerufen (Menüleiste und Statusfenster aktualisieren).
     var onChange: (() -> Void)?
@@ -350,7 +554,6 @@ final class Watcher {
         config = newConfig
         saveConfig(newConfig)
         log("Einstellungen geändert (\(newConfig.summary)).")
-        if externalDisplays().count >= newConfig.minExternalDisplays { enforceLimits(newConfig) }
         schedule("Einstellungen")
     }
 
@@ -379,7 +582,9 @@ final class Watcher {
         // Zu- oder Aufklappen erkennen. Beim Zuklappen stellt macOS alle Monitore neu ein;
         // Monitore hinter HDMI-Wandlern finden danach oft kein Signal mehr.
         let lid = isLidClosed()
+        var lidChanged = false
         if let lid, let previous = lidClosed, lid != previous {
+            lidChanged = true
             log(lid ? "Deckel zugeklappt (\(ids.count) externe Monitore)" : "Deckel aufgeklappt")
             if lid { scheduleLidResync() } else { lidResync?.cancel() }
         }
@@ -391,6 +596,7 @@ final class Watcher {
             peakCount = 0
             inDropout = false
             attempts = 0
+            activeProfileName = nil
         } else if ids.count >= peakCount {
             if inDropout { log("Wiederhergestellt: alle \(ids.count) Monitore sind wieder da.") }
             peakCount = ids.count
@@ -406,16 +612,37 @@ final class Watcher {
             tryRecover(current: ids.count)
         }
 
-        if changed || trigger == "Start" || trigger == "Einstellungen" {
-            if ids.count >= config.minExternalDisplays {
-                enforceLimits(config)
-            }
+        // Profil bzw. Sparmodus anwenden – nach allem, wobei macOS die Monitore neu einstellt.
+        // Nicht bei bloßen Modus-Änderungen: Was du gerade selbst einstellst, wird nicht sofort zurückgedreht.
+        let applyTriggers: Set<String> = [
+            "Start", "Einstellungen", "Profil", "Aufwachen/Schlafen", "nach Zuklappen", "nach Reparatur",
+        ]
+        if changed || lidChanged || applyTriggers.contains(trigger) {
+            if !ids.isEmpty && !inDropout { applyDesiredModes() }
             // Nur einen vollständigen Zustand als "davor" merken, nicht den kaputten.
             if !inDropout {
                 lastSnapshot = snapshot()
                 if !ids.isEmpty && changed { log("Zustand: \(lastSnapshot)") }
             }
         }
+        onChange?()
+    }
+
+    func applyDesiredModes() {
+        let name = applyProfileAndLimits(config).profile?.name
+        if name != activeProfileName {
+            if let name {
+                log("Profil „\(name)“ ist aktiv.")
+            } else if activeProfileName != nil {
+                log("Kein Profil passt zu den verbundenen Monitoren – es gilt nur der Sparmodus.")
+            }
+            activeProfileName = name
+        }
+    }
+
+    /// Nach Änderungen an den Profilen sofort anwenden.
+    func reapply() {
+        if !inDropout && !externalDisplays().isEmpty { applyDesiredModes() }
         onChange?()
     }
 
@@ -493,14 +720,20 @@ func cmdList(showModes: Bool) {
     }
     print("\nExtern: \(snapshot())")
     if let lid = isLidClosed() { print("Deckel: \(lidText(lid))") }
+    let store = loadProfiles()
+    if !store.profiles.isEmpty {
+        let active = chooseProfile(store, connected: Set(externalsByKey().keys))?.name
+        print("Profile: " + store.profiles.map { $0.name + ($0.name == active ? " (aktiv)" : "") }.joined(separator: ", "))
+    }
     if !showModes { print("Alle Modi anzeigen: dockfix list --modes") }
 }
 
 func cmdApply() {
     let config = loadConfig()
     print("Grenzen: \(config.summary)")
-    let n = enforceLimits(config)
-    print(n == 0 ? "Alle externen Monitore liegen schon innerhalb der Grenzen." : "\(n) Monitor(e) umgestellt.")
+    let result = applyProfileAndLimits(config)
+    if let p = result.profile { print("Profil: \(p.name)") }
+    print(result.changed == 0 ? "Alle externen Monitore sind schon richtig eingestellt." : "\(result.changed) Monitor(e) umgestellt.")
     print("Extern: \(snapshot())")
 }
 

@@ -11,6 +11,7 @@
 </head>
 <body>
   <header id="topbar">
+    <img src="img/icon-128.png" alt="" class="app-icon" width="22" height="22">
     <strong>DockFix</strong>
     <span id="status-line" class="status-line">…</span>
   </header>
@@ -25,19 +26,30 @@
         <h2>Monitore</h2>
         <div class="actions">
           <button class="btn" data-action="repair" title="Bildschirme kurz aus- und wieder einschalten">Neu verbinden</button>
-          <button class="btn" data-action="apply">Sparmodus anwenden</button>
+          <button class="btn" data-action="apply" title="Profil bzw. Sparmodus sofort anwenden">Jetzt anwenden</button>
         </div>
       </div>
       <table class="displays">
-        <thead><tr><th>Monitor</th><th>Ansicht</th><th>Signal</th><th>Hz</th><th class="num">Datenrate</th></tr></thead>
+        <thead><tr><th>Monitor</th><th>Auflösung &amp; Bildwiederholrate</th><th class="num">Datenrate</th></tr></thead>
         <tbody id="display-rows"></tbody>
-        <tfoot><tr><td colspan="4">Extern gesamt (Schätzung)</td><td class="num" id="total-gbps">–</td></tr></tfoot>
+        <tfoot><tr><td colspan="2">Extern gesamt (Schätzung)</td><td class="num" id="total-gbps">–</td></tr></tfoot>
       </table>
+      <p class="hint mode-hint" id="mode-hint"></p>
+    </section>
+
+    <section class="card">
+      <h2>Profile</h2>
+      <p class="hint">Ein Profil merkt sich Auflösung und Hz deiner externen Monitore. DockFix stellt sie automatisch wieder her – nach dem Einstecken, Zuklappen und Aufwachen.</p>
+      <div id="profiles" class="profiles"></div>
+      <form id="new-profile" class="new-profile" autocomplete="off">
+        <input name="name" type="text" maxlength="40" placeholder="Name, z. B. Schreibtisch" aria-label="Name des Profils">
+        <button class="btn primary" type="submit">Aktuelle Einstellung als Profil speichern</button>
+      </form>
     </section>
 
     <section class="card">
       <h2>Sparmodus</h2>
-      <p class="hint">Weniger Bilddaten bedeuten weniger Last am Dock. Die Ansichtsgröße bleibt möglichst gleich.</p>
+      <p class="hint">Weniger Bilddaten bedeuten weniger Last am Dock. Die Ansichtsgröße bleibt möglichst gleich. <span id="sparmodus-profile-hint"></span></p>
       <form id="settings" class="settings">
         <label>Höchste Bildwiederholrate
           <select name="maxRefreshHz">

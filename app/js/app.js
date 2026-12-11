@@ -1,6 +1,6 @@
 /*
  * DockFix – Statusfenster.
- * Zeigt Monitore, Sparmodus-Einstellungen und das Protokoll. Daten kommen von der Mac-App
+ * Zeigt Monitore (mit Auswahl von Auflösung und Hz), Profile, Sparmodus-Einstellungen und das Protokoll. Daten kommen von der Mac-App
  * (DockFixUI.render), Aktionen gehen über window.webkit.messageHandlers.dockfix zurück.
  */
 (function (global) {
@@ -13,6 +13,8 @@
   const fmt = n => (Math.round(n * 10) / 10).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const form = $('settings');
   let rendering = false;
+  let lastDisplays = '', lastProfiles = '';
+  const pendingDelete = new Set();
 
   function setSelect(name, value) {
     const el = form.elements[name];
@@ -26,15 +28,25 @@
     $('status-line').textContent = s.statusLine || '';
     $('dropout-banner').hidden = !s.inDropout;
 
-    const rows = (s.displays || []).map(d => `
-      <tr class="${d.builtin ? 'muted' : ''}">
-        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}</td>
-        <td>${esc(d.look)}</td>
-        <td>${esc(d.signal)}${d.hidpi ? '<span class="tag">HiDPI</span>' : ''}</td>
-        <td>${esc(d.hz)}</td>
-        <td class="num">${fmt(d.gbps)} Gbit/s</td>
-      </tr>`).join('');
-    $('display-rows').innerHTML = rows || '<tr class="muted"><td colspan="5">Keine Monitore gefunden.</td></tr>';
+    // Tabelle nur neu aufbauen, wenn sich etwas geändert hat – sonst klappt eine offene Auswahl zu.
+    const displaysSig = JSON.stringify(s.displays || []);
+    if (displaysSig !== lastDisplays) {
+      lastDisplays = displaysSig;
+      renderDisplays(s.displays || []);
+    }
+    const over = (s.displays || []).some(d => !d.builtin && (d.modes || []).some(m => m.id === d.mode && m.overLimit));
+    $('mode-hint').textContent = over && !s.activeProfile
+      ? '⚠︎ Ein Monitor läuft über der Sparmodus-Grenze. Ohne Profil setzt DockFix ihn beim nächsten Ereignis (z. B. Zuklappen) wieder zurück – speichere die Einstellung als Profil, damit sie bleibt.'
+      : '';
+
+    const profilesSig = JSON.stringify(s.profiles || []);
+    if (profilesSig !== lastProfiles) {
+      lastProfiles = profilesSig;
+      renderProfiles(s.profiles || []);
+    }
+    $('sparmodus-profile-hint').textContent = s.activeProfile
+      ? `Profil „${s.activeProfile}“ ist aktiv – der Sparmodus gilt nur für Monitore, die nicht im Profil sind.` : '';
+
     const total = (s.displays || []).filter(d => !d.builtin).reduce((a, d) => a + d.gbps, 0);
     $('total-gbps').textContent = total > 0 ? `${fmt(total)} Gbit/s` : '–';
 
@@ -51,12 +63,87 @@
     const log = $('log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
     log.innerHTML = (s.log || []).map(line => {
-      const cls = /AUSSETZER|fehlgeschlagen|Gebe .* auf/.test(line) ? 'bad' : /Wiederhergestellt|Sparmodus:/.test(line) ? 'good' : /Deckel/.test(line) ? 'lid' : '';
+      const cls = /AUSSETZER|fehlgeschlagen|Gebe .* auf/.test(line) ? 'bad' : /Wiederhergestellt|Sparmodus:|Profil „/.test(line) ? 'good' : /Deckel/.test(line) ? 'lid' : '';
       return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
     }).join('\n') || 'Noch keine Einträge.';
     if (atBottom) log.scrollTop = log.scrollHeight;
     rendering = false;
   }
+
+  function renderDisplays(displays) {
+    const rows = displays.map(d => {
+      let setting = esc(d.label);
+      if (!d.builtin && d.modes && d.modes.length) {
+        const options = d.modes.map(m =>
+          `<option value="${esc(m.id)}"${m.id === d.mode ? ' selected' : ''}>${esc(m.label)}${m.overLimit ? ' ⚠︎' : ''}</option>`).join('');
+        setting = `<select class="mode-select" data-key="${esc(d.key)}" aria-label="Auflösung und Hz für ${esc(d.name)}">${options}</select>`;
+      }
+      return `<tr class="${d.builtin ? 'muted' : ''}">
+        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}</td>
+        <td>${setting}</td>
+        <td class="num">${fmt(d.gbps)} Gbit/s</td>
+      </tr>`;
+    }).join('');
+    $('display-rows').innerHTML = rows || '<tr class="muted"><td colspan="3">Keine Monitore gefunden.</td></tr>';
+  }
+
+  function renderProfiles(profiles) {
+    if (!profiles.length) {
+      $('profiles').innerHTML = '<p class="hint empty">Noch kein Profil. Stelle Auflösung und Hz oben ein und speichere sie unten als Profil.</p>';
+      return;
+    }
+    $('profiles').innerHTML = profiles.map(p => `
+      <div class="profile${p.active ? ' active' : ''}">
+        <div class="profile-main">
+          <strong>${esc(p.name)}</strong>${p.active ? '<span class="tag on">aktiv</span>' : ''}${p.available ? '' : '<span class="tag">Monitore nicht verbunden</span>'}
+          <div class="hint">${(p.summary || []).map(esc).join(' · ')}</div>
+        </div>
+        <label class="check small"><input type="checkbox" data-profile-auto="${esc(p.name)}"${p.auto ? ' checked' : ''}> automatisch</label>
+        <div class="actions">
+          <button class="btn" data-profile="applyProfile" data-name="${esc(p.name)}"${p.available ? '' : ' disabled'}>Anwenden</button>
+          <button class="btn" data-profile="saveProfile" data-name="${esc(p.name)}" title="Mit der aktuellen Einstellung überschreiben">Aktualisieren</button>
+          <button class="btn danger" data-profile="deleteProfile" data-name="${esc(p.name)}">Löschen</button>
+        </div>
+      </div>`).join('');
+  }
+
+  // Auflösung/Hz direkt im Fenster ändern
+  $('display-rows').addEventListener('change', e => {
+    const sel = e.target.closest('.mode-select');
+    if (sel) send('setMode', { key: sel.dataset.key, mode: sel.value });
+  });
+
+  // Profile
+  $('new-profile').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = e.target.elements.name;
+    const name = input.value.trim();
+    if (!name) { input.focus(); input.classList.add('invalid'); return; }
+    input.classList.remove('invalid');
+    send('saveProfile', { name });
+    input.value = '';
+  });
+  $('new-profile').elements.name.addEventListener('input', e => e.target.classList.remove('invalid'));
+
+  $('profiles').addEventListener('change', e => {
+    const box = e.target.closest('[data-profile-auto]');
+    if (box) send('profileAuto', { name: box.dataset.profileAuto, enabled: box.checked });
+  });
+
+  $('profiles').addEventListener('click', e => {
+    const btn = e.target.closest('[data-profile]');
+    if (!btn || btn.disabled) return;
+    const name = btn.dataset.name;
+    if (btn.dataset.profile === 'deleteProfile' && !pendingDelete.has(name)) {
+      // Zweimal klicken zum Löschen (JavaScript-Dialoge gibt es im App-Fenster nicht)
+      pendingDelete.add(name);
+      btn.textContent = 'Wirklich löschen?';
+      setTimeout(() => { pendingDelete.delete(name); if (btn.isConnected) btn.textContent = 'Löschen'; }, 3000);
+      return;
+    }
+    pendingDelete.delete(name);
+    send(btn.dataset.profile, { name });
+  });
 
   form.addEventListener('change', e => {
     if (rendering) return;
@@ -78,7 +165,7 @@
   global.DockFixUI = { render };
 
   // ---------- UpdateFeature ----------
-  WhatsNew.init({ appName: 'DockFix', changelog: global.APP_CHANGELOG, storageKey: 'dockfix_whatsnew_seen' });
+  WhatsNew.init({ appName: 'DockFix', icon: 'img/icon-128.png', changelog: global.APP_CHANGELOG, storageKey: 'dockfix_whatsnew_seen' });
   UpdateFeature.init({
     repo: 'cookiegeschmack/DockFix',
     appName: 'DockFix',

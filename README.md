@@ -36,6 +36,7 @@ Voraussetzung: macOS 13 Ventura oder neuer.
 |---|---|
 | **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt. Auf Wunsch wird auch die Auflösung begrenzt. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. |
 | **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, schaltet DockFix die Bildschirme kurz aus und wieder an. Mac und Dock bauen die Verbindung dabei neu auf. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
+| **Profile** | Ein Profil merkt sich Auflösung und Hz deiner externen Monitore und stellt sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Auflösung und Hz wählst du direkt im Statusfenster, die Hz-Zahl auch in der Menüleiste. Ist ein Profil aktiv, wird es dabei automatisch angepasst. Für Monitore im Profil gilt der Sparmodus nicht. |
 | **Zuklappen** | Klappst du den Laptop zu, stellt macOS alle Monitore neu ein. Monitore hinter HDMI-Adaptern finden danach oft kein Signal mehr, obwohl macOS sie noch als verbunden führt. DockFix wartet deshalb nach dem Zuklappen ein paar Sekunden und verbindet die Bildschirme dann einmal neu. Abschaltbar im Statusfenster. |
 | **Protokoll** | Jedes Ein- und Ausstecken, jedes Zu- und Aufklappen, jedes Aufwachen und jeder Aussetzer wird mit Uhrzeit und geschätzter Datenrate notiert, in `~/Library/Logs/DockFix.log`. |
 | **Menüleiste** | Zeigt den Status an, z. B. „2 externe Monitore · ca. 26 Gbit/s“. Bei einem Aussetzer erscheint ein ⚠︎. Dazu gibt es „Bildschirme neu verbinden“, „Sparmodus anwenden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
@@ -58,6 +59,15 @@ Die Einstellungen lassen sich im Statusfenster ändern. Sie stehen in `~/.config
 | `maxRecoverAttempts` | `3` | so viele Versuche, dann gibt DockFix auf |
 | `resyncAfterLidClose` | `true` | nach dem Zuklappen einmal neu verbinden |
 | `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten, bevor neu verbunden wird |
+
+### Profile
+
+Gespeichert in `~/.config/dockfix/profiles.json`. Monitore werden an Hersteller-, Modell- und Seriennummer erkannt. Das funktioniert auch nach einem Kabelwechsel.
+
+- **Speichern:** Auflösung und Hz einstellen, dann im Statusfenster „Aktuelle Einstellung als Profil speichern“ oder Menü → Profil → „… speichern“.
+- **Automatisch:** Ist der Haken gesetzt, stellt DockFix das Profil wieder her, sobald alle seine Monitore verbunden sind. Passen mehrere Profile, gilt das zuletzt gewählte.
+- **Ändern:** Wählst du in DockFix eine andere Auflösung oder Hz-Zahl, übernimmt DockFix sie ins aktive Profil. Änderungen in den Systemeinstellungen übernimmt DockFix nicht, es stellt beim nächsten Ereignis wieder das Profil her.
+- Fehlt ein Modus, zum Beispiel wegen eines anderen Kabels, nimmt DockFix dieselbe Auflösung mit der nächstniedrigeren Hz-Zahl.
 
 ### Terminal-Befehle
 
@@ -119,12 +129,14 @@ DockFix/
 │   ├── main.swift            Menüleisten-App, Statusfenster (WKWebView), Bridge, UpdateFeature-Anbindung („// UF:“)
 │   ├── DockFixCore.swift     Monitore, Sparmodus, Watchdog, Protokoll, Terminal-Befehle
 │   ├── UpdateManager.swift   aus dem UpdateFeature (nicht ändern, nur neu kopieren)
-│   └── Info.plist
+│   ├── Info.plist
+│   └── AppIcon.icns          aus design/dockfix-logo.svg (design/make_icon.sh)
 ├── app/                      Oberfläche des Statusfensters
 │   ├── index.html, css/app.css, js/app.js
 │   ├── js/changelog.js       „Was ist neu?“ und Release-Notizen
 │   └── uf/                   aus dem UpdateFeature (updatefeature.js/.css, whatsnew.js)
 ├── scripts/                  aus dem UpdateFeature (bauen, DMG, Release)
+├── design/                   Logo (SVG) und Icon-Skript
 ├── updatefeature.config      App-Name, Repo, Quelldateien
 ├── install.sh / uninstall.sh
 └── README.md
