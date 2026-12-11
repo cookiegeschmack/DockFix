@@ -7,6 +7,16 @@
 window.APP_CHANGELOG = [
   // @@CHANGELOG_START@@
   {
+    version: '1.3.0',
+    date: '2026-12-11',
+    title: 'Signal neu aufbauen & Modi sperren',
+    items: [
+      '🚫 Modi sperren: Bleibt ein Monitor bei einer Hz-Zahl schwarz (z. B. 100 Hz), sperrst du sie mit einem Klick. DockFix nutzt sie nie wieder und schaltet sofort weg, falls macOS sie von sich aus einstellt – etwa beim Zuklappen.',
+      '📡 Neu pro Monitor: „Nach dem Zuklappen Signal neu aufbauen“. DockFix stellt den Monitor kurz auf eine andere Hz-Zahl und wieder zurück – das zwingt ihn, das Bild komplett neu zu empfangen.',
+      '🖱️ „Signal jetzt neu aufbauen“ im Menü und im Fenster, falls ein Monitor schwarz bleibt.'
+    ]
+  },
+  {
     version: '1.2.0',
     date: '2026-12-11',
     title: 'Profile & neues Logo',

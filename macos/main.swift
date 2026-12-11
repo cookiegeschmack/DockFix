@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var statusItem: NSStatusItem!
     let watcher = Watcher()
     var availableUpdate: String?
+    /// Modus vor der letzten Änderung in DockFix (je Monitor) – für „Modus sperren“
+    var previousMode: [String: String] = [:]
     var updateTimer: Timer?
 
     // UF: 1) Updater anlegen
@@ -215,6 +217,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 sub.addItem(i)
             }
             sub.addItem(.separator())
+            let now = NSMenuItem(title: "Signal jetzt neu aufbauen", action: #selector(menuRebuildNow(_:)), keyEquivalent: "")
+            now.target = self
+            now.representedObject = displayKey(id)
+            sub.addItem(now)
+            let block = NSMenuItem(title: "Aktuellen Modus sperren (bleibt schwarz)", action: #selector(menuBlockMode(_:)), keyEquivalent: "")
+            block.target = self
+            block.representedObject = displayKey(id)
+            sub.addItem(block)
+            let auto = NSMenuItem(title: "Nach dem Zuklappen Signal neu aufbauen", action: #selector(menuToggleRebuild(_:)), keyEquivalent: "")
+            auto.target = self
+            auto.representedObject = displayKey(id)
+            auto.state = watcher.config.signalRebuildDisplays.contains(displayKey(id)) ? .on : .off
+            sub.addItem(auto)
+            sub.addItem(.separator())
             sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
             entry.submenu = sub
             menu.addItem(entry)
@@ -249,6 +265,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         setModeFromUser(key: info[0], modeID: info[1])
     }
 
+    @objc func menuBlockMode(_ sender: NSMenuItem) {
+        if let key = sender.representedObject as? String { blockCurrentMode(key: key) }
+    }
+
+    /// Der aktuelle Modus bleibt schwarz: sperren und auf den vorherigen (oder einen sicheren) Modus zurück.
+    func blockCurrentMode(key: String) {
+        guard let id = externalsByKey()[key], let current = CGDisplayCopyDisplayMode(id) else { return }
+        var c = watcher.config
+        var list = c.blockedModes[key] ?? []
+        if !list.contains(modeID(current)) { list.append(modeID(current)) }
+        c.blockedModes[key] = list
+        log("Gesperrt für \(displayName(id)): \(modeLabel(current))")
+        watcher.updateConfig(c)
+        let target = previousMode[key].flatMap { findMode(id, modeID: $0) } ?? safeMode(for: id, instead: current)
+        if let target { setModeFromUser(key: key, modeID: modeID(target)) } else { refresh() }
+    }
+
+    func unblockMode(key: String, modeID wanted: String) {
+        var c = watcher.config
+        c.blockedModes[key]?.removeAll { $0 == wanted }
+        if c.blockedModes[key]?.isEmpty == true { c.blockedModes[key] = nil }
+        let name = externalsByKey()[key].map(displayName) ?? key
+        log("Entsperrt für \(name): \(wanted)")
+        watcher.updateConfig(c)
+        refresh()
+    }
+
+    @objc func menuRebuildNow(_ sender: NSMenuItem) {
+        if let key = sender.representedObject as? String { rebuildNow(key: key) }
+    }
+
+    @objc func menuToggleRebuild(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        setRebuild(key: key, enabled: !watcher.config.signalRebuildDisplays.contains(key))
+    }
+
+    func rebuildNow(key: String) {
+        guard let id = externalsByKey()[key] else { return }
+        rebuildSignal(id) { [weak self] in self?.refresh() }
+    }
+
+    /// Signal-Neuaufbau nach dem Zuklappen für einen Monitor ein- oder ausschalten.
+    func setRebuild(key: String, enabled: Bool) {
+        var c = watcher.config
+        c.signalRebuildDisplays.removeAll { $0 == key }
+        if enabled { c.signalRebuildDisplays.append(key) }
+        let name = externalsByKey()[key].map(displayName) ?? key
+        log("Nach dem Zuklappen Signal neu aufbauen für \(name): \(enabled ? "an" : "aus")")
+        watcher.updateConfig(c)
+        refresh()
+    }
+
     @objc func menuApplyProfile(_ sender: NSMenuItem) {
         if let name = sender.representedObject as? String { applyProfile(named: name) }
     }
@@ -276,6 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             pushState()
             return
         }
+        if let before = CGDisplayCopyDisplayMode(id), modeID(before) != wanted { previousMode[key] = modeID(before) }
         guard setMode(id, mode) else {
             log("Umschalten bei \(displayName(id)) fehlgeschlagen.")
             pushState()
@@ -485,6 +554,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let key = body["key"] as? String, let mode = body["mode"] as? String {
                 setModeFromUser(key: key, modeID: mode)
             }
+        case "setRebuild":
+            if let key = body["key"] as? String { setRebuild(key: key, enabled: body["enabled"] as? Bool ?? false) }
+        case "blockMode":
+            if let key = body["key"] as? String { blockCurrentMode(key: key) }
+        case "unblockMode":
+            if let key = body["key"] as? String, let mode = body["mode"] as? String { unblockMode(key: key, modeID: mode) }
+        case "rebuildNow":
+            if let key = body["key"] as? String { rebuildNow(key: key) }
         case "saveProfile":
             saveProfile(named: body["name"] as? String ?? "")
         case "applyProfile":
