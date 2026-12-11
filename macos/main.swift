@@ -121,7 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if externals.isEmpty { return "Keine externen Monitore" }
         let total = externals.reduce(0.0) { $0 + ($1["gbps"] as? Double ?? 0) }
         let count = externals.count == 1 ? "1 externer Monitor" : "\(externals.count) externe Monitore"
-        return String(format: "%@ · ca. %.1f Gbit/s", count, total)
+        let lid = watcher.lidClosed == true ? " · zugeklappt" : ""
+        return String(format: "%@ · ca. %.1f Gbit/s%@", count, total, lid)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -257,7 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "maxResolution": c.maxResolution ?? "",
                 "minExternalDisplays": c.minExternalDisplays,
                 "autoRecover": c.autoRecover,
+                "resyncAfterLidClose": c.resyncAfterLidClose,
             ],
+            "lidClosed": watcher.lidClosed as Any,
             "loginItem": loginStatus,
             "log": recentLogLines(60),
             "logPath": logURL.path,
@@ -297,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let res = body["maxResolution"] as? String { c.maxResolution = res.replacingOccurrences(of: "×", with: "x") }
             if let n = body["minExternalDisplays"] as? Int { c.minExternalDisplays = max(1, n) }
             if let a = body["autoRecover"] as? Bool { c.autoRecover = a }
+            if let r = body["resyncAfterLidClose"] as? Bool { c.resyncAfterLidClose = r }
             watcher.updateConfig(c)
         case "updateAvailable":
             // Neue Version gefunden: Menü anpassen; beim ersten Mal pro Version das Fenster zeigen.

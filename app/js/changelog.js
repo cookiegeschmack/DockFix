@@ -7,6 +7,16 @@
 window.APP_CHANGELOG = [
   // @@CHANGELOG_START@@
   {
+    version: '1.1.0',
+    date: '2026-12-11',
+    title: 'Zuklappen ohne Aussetzer',
+    items: [
+      '💻 DockFix erkennt, wenn du den Laptop zuklappst, und verbindet die Bildschirme danach automatisch einmal neu. Das hilft Monitoren hinter HDMI-Adaptern, die nach dem Zuklappen kein Signal mehr finden.',
+      '📋 Zu- und Aufklappen steht jetzt im Protokoll, die Menüleiste zeigt „zugeklappt“ an.',
+      '⚙️ Neue Einstellung: „Nach dem Zuklappen automatisch neu verbinden“ (Standard: an).'
+    ]
+  },
+  {
     version: '1.0.0',
     date: '2026-12-11',
     title: 'Erste Version',

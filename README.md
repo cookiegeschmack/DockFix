@@ -36,7 +36,8 @@ Voraussetzung: macOS 13 Ventura oder neuer.
 |---|---|
 | **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt. Auf Wunsch wird auch die Auflösung begrenzt. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. |
 | **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, schaltet DockFix die Bildschirme kurz aus und wieder an. Mac und Dock bauen die Verbindung dabei neu auf. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
-| **Protokoll** | Jedes Ein- und Ausstecken, jedes Aufwachen und jeder Aussetzer wird mit Uhrzeit und geschätzter Datenrate notiert, in `~/Library/Logs/DockFix.log`. |
+| **Zuklappen** | Klappst du den Laptop zu, stellt macOS alle Monitore neu ein. Monitore hinter HDMI-Adaptern finden danach oft kein Signal mehr, obwohl macOS sie noch als verbunden führt. DockFix wartet deshalb nach dem Zuklappen ein paar Sekunden und verbindet die Bildschirme dann einmal neu. Abschaltbar im Statusfenster. |
+| **Protokoll** | Jedes Ein- und Ausstecken, jedes Zu- und Aufklappen, jedes Aufwachen und jeder Aussetzer wird mit Uhrzeit und geschätzter Datenrate notiert, in `~/Library/Logs/DockFix.log`. |
 | **Menüleiste** | Zeigt den Status an, z. B. „2 externe Monitore · ca. 26 Gbit/s“. Bei einem Aussetzer erscheint ein ⚠︎. Dazu gibt es „Bildschirme neu verbinden“, „Sparmodus anwenden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
 | **Statusfenster** | Zeigt Monitore mit Auflösung, Hz und Datenrate, die Sparmodus-Einstellungen zum Anklicken und die letzten Protokollzeilen. |
 | **Updates** | DockFix sucht automatisch nach neuen Versionen auf GitHub. Ein Klick lädt das Update, ersetzt die App und startet sie neu. Danach zeigt „Was ist neu?“ die Neuerungen. Grundlage ist das [UpdateFeature](https://github.com/cookiegeschmack/Updatefeature). |
@@ -55,6 +56,8 @@ Die Einstellungen lassen sich im Statusfenster ändern. Sie stehen in `~/.config
 | `autoRecover` | `true` | bei Aussetzern automatisch neu verbinden |
 | `recoverCooldownSeconds` | `45` | Mindestabstand zwischen zwei Reparaturversuchen |
 | `maxRecoverAttempts` | `3` | so viele Versuche, dann gibt DockFix auf |
+| `resyncAfterLidClose` | `true` | nach dem Zuklappen einmal neu verbinden |
+| `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten, bevor neu verbunden wird |
 
 ### Terminal-Befehle
 
@@ -73,6 +76,7 @@ dockfix repair          # Bildschirme aus und wieder an
 - macOS merkt sich die eingestellte Bildwiederholrate pro Monitor. Das ist so gewollt: Beim nächsten Einstecken startet der Monitor gleich im sparsamen Modus. Zurückstellen geht unter Systemeinstellungen → Displays.
 - Steckst du absichtlich nur einen der beiden Monitore ab, hält DockFix das zunächst für einen Aussetzer. Die Bildschirme gehen dann bis zu dreimal kurz aus und wieder an, danach akzeptiert DockFix den neuen Zustand.
 - Die Datenrate ist eine Schätzung (8 Bit RGB plus etwa 10 % Austastlücke). Sie eignet sich zum Vergleichen, nicht als exakter Messwert.
+- Am stabilsten laufen Monitore ohne Umwandlung: DisplayPort-Ausgang → DisplayPort-Eingang bzw. USB-C → DisplayPort. HDMI-Adapter und USB-C-zu-HDMI-Kabel verlieren bei jeder Umstellung (Zuklappen, Aufwachen) leichter das Signal.
 - Bringt der Sparmodus nichts, liegt es wahrscheinlich nicht an der Datenmenge. Dann helfen eher eine aktuelle Dock-Firmware (das HP-Update läuft nur unter Windows) oder andere Kabel.
 
 ---
