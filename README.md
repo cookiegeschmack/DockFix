@@ -8,7 +8,13 @@ Mit nur einem Monitor am Dock läuft alles. Mit zwei Monitoren fällt manchmal e
 
 ## 📥 Download & Installation
 
-👉 **[DockFix.dmg herunterladen (Latest Release)](https://github.com/cookiegeschmack/DockFix/releases/latest/download/DockFix.dmg)**
+> **Das Repository ist privat.** Download und automatische Updates funktionieren nur auf Macs, auf denen die
+> [GitHub CLI](https://cli.github.com) mit einem Konto mit Zugriff angemeldet ist (`gh auth login`).
+> Für andere Macs: die DMG per AirDrop weitergeben. Automatische Updates bekommen sie erst, wenn das Repo öffentlich wird.
+
+```bash
+gh release download --repo cookiegeschmack/DockFix -p DockFix.dmg
+```
 
 1. `DockFix.dmg` öffnen und **DockFix** in **Programme** ziehen.
 2. Erster Start: Die App ist ad-hoc signiert, also ohne Apple-Entwicklerzertifikat.
