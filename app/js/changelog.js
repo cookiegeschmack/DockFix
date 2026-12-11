@@ -7,6 +7,16 @@
 window.APP_CHANGELOG = [
   // @@CHANGELOG_START@@
   {
+    version: '1.2.0',
+    date: '2026-12-11',
+    title: 'Profile & neues Logo',
+    items: [
+      '💾 Profile: DockFix merkt sich Auflösung und Hz deiner Monitore und stellt sie nach dem Einstecken, Zuklappen und Aufwachen automatisch wieder her.',
+      '🖥️ Auflösung und Hz direkt im DockFix-Fenster wählen – oder die Hz-Zahl gleich in der Menüleiste.',
+      '🎨 DockFix hat ein eigenes App-Symbol.'
+    ]
+  },
+  {
     version: '1.1.0',
     date: '2026-12-11',
     title: 'Zuklappen ohne Aussetzer',

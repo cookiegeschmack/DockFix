@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let total = externals.reduce(0.0) { $0 + ($1["gbps"] as? Double ?? 0) }
         let count = externals.count == 1 ? "1 externer Monitor" : "\(externals.count) externe Monitore"
         let lid = watcher.lidClosed == true ? " · zugeklappt" : ""
+            + (watcher.activeProfileName.map { " · Profil „\($0)“" } ?? "")
         return String(format: "%@ · ca. %.1f Gbit/s%@", count, total, lid)
     }
 
@@ -133,8 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(.separator())
         menu.addItem(item("Status & Einstellungen …", #selector(showWindow), ","))
         menu.addItem(item("Bildschirme neu verbinden", #selector(repairNow), "r"))
-        menu.addItem(item("Sparmodus jetzt anwenden", #selector(applyNow), ""))
+        menu.addItem(item("Profil & Sparmodus jetzt anwenden", #selector(applyNow), ""))
         menu.addItem(item("Protokoll öffnen", #selector(openLog), "l"))
+        menu.addItem(.separator())
+        addMonitorMenus(to: menu)
+        addProfileMenu(to: menu)
         menu.addItem(.separator())
         if let v = availableUpdate {
             menu.addItem(item("Update auf v\(v) installieren …", #selector(showUpdate), ""))
@@ -187,9 +191,161 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     @objc func applyNow() {
-        let n = enforceLimits(watcher.config)
-        log(n == 0 ? "Sparmodus: alle externen Monitore liegen schon innerhalb der Grenzen." : "Sparmodus: \(n) Monitor(e) umgestellt.")
-        watcher.schedule("Sparmodus")
+        let result = applyProfileAndLimits(watcher.config)
+        log(result.changed == 0 ? "Alle externen Monitore sind schon richtig eingestellt." : "\(result.changed) Monitor(e) umgestellt.")
+        watcher.reapply()
+    }
+
+    // MARK: Monitore & Profile
+
+    /// Für jeden externen Monitor ein Untermenü mit den Hz-Zahlen der aktuellen Auflösung.
+    func addMonitorMenus(to menu: NSMenu) {
+        for id in externalDisplays() {
+            guard let current = CGDisplayCopyDisplayMode(id) else { continue }
+            let entry = NSMenuItem(title: "\(displayName(id)) – \(modeLabel(current))", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            let rates = uniqueModes(id)
+                .filter { $0.width == current.width && $0.height == current.height && $0.pixelWidth == current.pixelWidth }
+                .sorted { $0.refreshRate > $1.refreshRate }
+            for mode in rates {
+                let i = NSMenuItem(title: hzLabel(mode.refreshRate), action: #selector(menuSetMode(_:)), keyEquivalent: "")
+                i.target = self
+                i.representedObject = [displayKey(id), modeID(mode)]
+                i.state = modeID(mode) == modeID(current) ? .on : .off
+                sub.addItem(i)
+            }
+            sub.addItem(.separator())
+            sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
+            entry.submenu = sub
+            menu.addItem(entry)
+        }
+    }
+
+    func addProfileMenu(to menu: NSMenu) {
+        let store = loadProfiles()
+        let keys = Set(externalsByKey().keys)
+        let entry = NSMenuItem(title: "Profil: \(watcher.activeProfileName ?? "keins")", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        for profile in store.profiles {
+            let i = NSMenuItem(title: profile.name, action: #selector(menuApplyProfile(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = profile.name
+            i.state = profile.name == watcher.activeProfileName ? .on : .off
+            i.isEnabled = profile.covers(keys)
+            i.toolTip = profile.displays.map(\.summary).joined(separator: "\n")
+            sub.addItem(i)
+        }
+        if !store.profiles.isEmpty { sub.addItem(.separator()) }
+        let save = item("Aktuelle Einstellung als Profil speichern …", #selector(menuSaveProfile), "")
+        save.isEnabled = !keys.isEmpty
+        sub.addItem(save)
+        entry.submenu = sub
+        menu.addItem(entry)
+    }
+
+    @objc func menuSetMode(_ sender: NSMenuItem) {
+        guard let info = sender.representedObject as? [String], info.count == 2 else { return }
+        setModeFromUser(key: info[0], modeID: info[1])
+    }
+
+    @objc func menuApplyProfile(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String { applyProfile(named: name) }
+    }
+
+    @objc func menuSaveProfile() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Profil speichern"
+        alert.informativeText = "Merkt sich Auflösung und Hz der verbundenen externen Monitore. "
+            + "DockFix stellt sie danach automatisch wieder her – nach dem Einstecken, Zuklappen und Aufwachen."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Name, z. B. Schreibtisch"
+        field.stringValue = watcher.activeProfileName ?? "Schreibtisch"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Speichern")
+        alert.addButton(withTitle: "Abbrechen")
+        alert.window.initialFirstResponder = field
+        if alert.runModal() == .alertFirstButtonReturn { saveProfile(named: field.stringValue) }
+    }
+
+    /// Modus, den du in DockFix wählst: einstellen und ins aktive Profil übernehmen, damit er bleibt.
+    func setModeFromUser(key: String, modeID wanted: String) {
+        guard let id = externalsByKey()[key], let mode = findMode(id, modeID: wanted) else {
+            log("Dieser Modus ist gerade nicht verfügbar.")
+            pushState()
+            return
+        }
+        guard setMode(id, mode) else {
+            log("Umschalten bei \(displayName(id)) fehlgeschlagen.")
+            pushState()
+            return
+        }
+        log("Manuell: \(displayName(id)) → \(describe(mode))")
+        var store = loadProfiles()
+        if let name = watcher.activeProfileName,
+            let p = store.profiles.firstIndex(where: { $0.name == name }),
+            let d = store.profiles[p].displays.firstIndex(where: { $0.key == key })
+        {
+            store.profiles[p].displays[d] = ProfileDisplay(id: id, mode: mode)
+            saveProfiles(store)
+            log("Profil „\(name)“ angepasst: \(store.profiles[p].displays[d].summary)")
+        }
+        refresh()
+    }
+
+    func saveProfile(named raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let entries = externalDisplays().compactMap { id in
+            CGDisplayCopyDisplayMode(id).map { ProfileDisplay(id: id, mode: $0) }
+        }
+        guard !entries.isEmpty else {
+            log("Profil „\(name)“ nicht gespeichert: Es sind keine externen Monitore verbunden.")
+            pushState()
+            return
+        }
+        var store = loadProfiles()
+        if let i = store.profiles.firstIndex(where: { $0.name == name }) {
+            store.profiles[i].displays = entries
+            store.profiles[i].auto = true
+        } else {
+            store.profiles.append(Profile(name: name, displays: entries))
+        }
+        store.active = name
+        saveProfiles(store)
+        log("Profil „\(name)“ gespeichert: " + entries.map(\.summary).joined(separator: ", "))
+        watcher.reapply()
+    }
+
+    /// „Anwenden“ heißt: dieses Profil ab jetzt verwenden (auch automatisch).
+    func applyProfile(named name: String) {
+        var store = loadProfiles()
+        guard let i = store.profiles.firstIndex(where: { $0.name == name }) else { return }
+        store.profiles[i].auto = true
+        store.active = name
+        saveProfiles(store)
+        log("Profil „\(name)“ ausgewählt.")
+        watcher.reapply()
+    }
+
+    func deleteProfile(named name: String) {
+        var store = loadProfiles()
+        store.profiles.removeAll { $0.name == name }
+        if store.active == name { store.active = nil }
+        saveProfiles(store)
+        log("Profil „\(name)“ gelöscht.")
+        watcher.reapply()
+    }
+
+    func setProfileAuto(named name: String, enabled: Bool) {
+        var store = loadProfiles()
+        guard let i = store.profiles.firstIndex(where: { $0.name == name }) else { return }
+        store.profiles[i].auto = enabled
+        if !enabled && store.active == name { store.active = nil }
+        saveProfiles(store)
+        log("Profil „\(name)“: automatisch wiederherstellen \(enabled ? "an" : "aus").")
+        watcher.reapply()
     }
 
     @objc func openLog() {
@@ -240,6 +396,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if window.isVisible { pushState() }
     }
 
+    func profileStates() -> [[String: Any]] {
+        let keys = Set(externalsByKey().keys)
+        return loadProfiles().profiles.map { p in
+            [
+                "name": p.name,
+                "auto": p.auto,
+                "active": p.name == watcher.activeProfileName,
+                "available": p.covers(keys),
+                "summary": p.displays.map(\.summary),
+            ]
+        }
+    }
+
     func pushState() {
         let c = watcher.config
         let loginStatus: String
@@ -249,7 +418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         default: loginStatus = "disabled"
         }
         let state: [String: Any] = [
-            "displays": displayStates(),
+            "displays": displayStates(modesFor: c),
+            "profiles": profileStates(),
+            "activeProfile": watcher.activeProfileName as Any,
             "statusLine": statusLine(),
             "inDropout": watcher.inDropout,
             "attempts": watcher.attempts,
@@ -310,6 +481,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if isNew && (body["announce"] as? Bool ?? false) { showWindow() }
         case "upToDate":
             availableUpdate = nil
+        case "setMode":
+            if let key = body["key"] as? String, let mode = body["mode"] as? String {
+                setModeFromUser(key: key, modeID: mode)
+            }
+        case "saveProfile":
+            saveProfile(named: body["name"] as? String ?? "")
+        case "applyProfile":
+            if let name = body["name"] as? String { applyProfile(named: name) }
+        case "deleteProfile":
+            if let name = body["name"] as? String { deleteProfile(named: name) }
+        case "profileAuto":
+            if let name = body["name"] as? String { setProfileAuto(named: name, enabled: body["enabled"] as? Bool ?? true) }
         case "showWindow":
             showWindow()
         default:
