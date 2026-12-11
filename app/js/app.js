@@ -43,6 +43,7 @@
     setSelect('maxResolution', c.maxResolution || '');
     setSelect('minExternalDisplays', c.minExternalDisplays || 2);
     form.elements.autoRecover.checked = !!c.autoRecover;
+    form.elements.resyncAfterLidClose.checked = c.resyncAfterLidClose !== false;
     $('login-item').checked = s.loginItem === 'enabled';
     $('login-hint').textContent = s.loginItem === 'requiresApproval'
       ? '– bitte unter Systemeinstellungen → Allgemein → Anmeldeobjekte erlauben' : '';
@@ -50,7 +51,7 @@
     const log = $('log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
     log.innerHTML = (s.log || []).map(line => {
-      const cls = /AUSSETZER|fehlgeschlagen|Gebe .* auf/.test(line) ? 'bad' : /Wiederhergestellt|Sparmodus:/.test(line) ? 'good' : '';
+      const cls = /AUSSETZER|fehlgeschlagen|Gebe .* auf/.test(line) ? 'bad' : /Wiederhergestellt|Sparmodus:/.test(line) ? 'good' : /Deckel/.test(line) ? 'lid' : '';
       return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
     }).join('\n') || 'Noch keine Einträge.';
     if (atBottom) log.scrollTop = log.scrollHeight;
@@ -64,7 +65,8 @@
       maxRefreshHz: Number(form.elements.maxRefreshHz.value),
       maxResolution: form.elements.maxResolution.value,
       minExternalDisplays: Number(form.elements.minExternalDisplays.value),
-      autoRecover: form.elements.autoRecover.checked
+      autoRecover: form.elements.autoRecover.checked,
+      resyncAfterLidClose: form.elements.resyncAfterLidClose.checked
     });
   });
 

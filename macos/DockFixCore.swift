@@ -13,6 +13,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import IOKit
 
 // MARK: - Pfade und Protokoll
 
@@ -62,6 +63,10 @@ struct Config: Codable {
     var recoverCooldownSeconds: Double = 45
     /// Nach so vielen erfolglosen Versuchen gibt der Watchdog auf.
     var maxRecoverAttempts: Int = 3
+    /// Nach dem Zuklappen des Laptops die Bildschirme einmal neu verbinden.
+    var resyncAfterLidClose: Bool = true
+    /// Wartezeit nach dem Zuklappen, bis macOS die Monitore umgestellt hat.
+    var lidResyncDelaySeconds: Double = 4
 
     init() {}
 
@@ -74,6 +79,8 @@ struct Config: Codable {
         autoRecover = try c.decodeIfPresent(Bool.self, forKey: .autoRecover) ?? d.autoRecover
         recoverCooldownSeconds = try c.decodeIfPresent(Double.self, forKey: .recoverCooldownSeconds) ?? d.recoverCooldownSeconds
         maxRecoverAttempts = try c.decodeIfPresent(Int.self, forKey: .maxRecoverAttempts) ?? d.maxRecoverAttempts
+        resyncAfterLidClose = try c.decodeIfPresent(Bool.self, forKey: .resyncAfterLidClose) ?? d.resyncAfterLidClose
+        lidResyncDelaySeconds = try c.decodeIfPresent(Double.self, forKey: .lidResyncDelaySeconds) ?? d.lidResyncDelaySeconds
     }
 
     /// maxResolution als (Breite, Höhe), falls gesetzt und lesbar.
@@ -86,7 +93,8 @@ struct Config: Codable {
     var summary: String {
         "max. \(Int(maxRefreshHz)) Hz, max. Auflösung \(maxPixels.map { "\($0.0)x\($0.1)" } ?? "unbegrenzt"), "
             + "Sparmodus ab \(minExternalDisplays) externen Monitoren, "
-            + "Auto-Reparatur \(autoRecover ? "an" : "aus")"
+            + "Auto-Reparatur \(autoRecover ? "an" : "aus"), "
+            + "neu verbinden nach Zuklappen \(resyncAfterLidClose ? "an" : "aus")"
     }
 }
 
@@ -108,6 +116,27 @@ func saveConfig(_ config: Config) {
     try? FileManager.default.createDirectory(
         at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? data.write(to: configURL)
+}
+
+// MARK: - Deckel (Zuklappen)
+
+/// true = Deckel zu, false = offen, nil = kein Deckel (z. B. Mac mini) oder nicht lesbar.
+func isLidClosed() -> Bool? {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
+    guard let value = IORegistryEntryCreateCFProperty(
+        service, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+    else { return nil }
+    return (value as? NSNumber)?.boolValue
+}
+
+func lidText(_ closed: Bool?) -> String {
+    switch closed {
+    case true?: return "zu"
+    case false?: return "offen"
+    default: return "unbekannt"
+    }
 }
 
 // MARK: - Monitore und Modi
@@ -282,6 +311,8 @@ final class Watcher {
     var lastRecover = Date.distantPast
     var lastSnapshot = ""
     var pending: DispatchWorkItem?
+    var lidResync: DispatchWorkItem?
+    var lidClosed: Bool?
     var timer: Timer?
     /// Wird nach jeder Prüfung aufgerufen (Menüleiste und Statusfenster aktualisieren).
     var onChange: (() -> Void)?
@@ -289,6 +320,8 @@ final class Watcher {
     func start() {
         config = loadConfig()
         log("DockFix gestartet (\(config.summary)).")
+        lidClosed = isLidClosed()
+        if lidClosed != nil { log("Deckel: \(lidText(lidClosed))") }
         activeWatcher = self
         CGDisplayRegisterReconfigurationCallback(displayChanged, nil)
 
@@ -343,6 +376,15 @@ final class Watcher {
         }
         lastIDs = ids
 
+        // Zu- oder Aufklappen erkennen. Beim Zuklappen stellt macOS alle Monitore neu ein;
+        // Monitore hinter HDMI-Wandlern finden danach oft kein Signal mehr.
+        let lid = isLidClosed()
+        if let lid, let previous = lidClosed, lid != previous {
+            log(lid ? "Deckel zugeklappt (\(ids.count) externe Monitore)" : "Deckel aufgeklappt")
+            if lid { scheduleLidResync() } else { lidResync?.cancel() }
+        }
+        lidClosed = lid
+
         if ids.isEmpty {
             // Dock abgezogen: kein Aussetzer, alles zurücksetzen.
             if peakCount > 0 { log("Keine externen Monitore mehr (Dock vermutlich getrennt).") }
@@ -375,6 +417,25 @@ final class Watcher {
             }
         }
         onChange?()
+    }
+
+    /// Einige Sekunden nach dem Zuklappen einmal neu verbinden, damit sich alle Monitore neu abstimmen.
+    /// Hilft auch, wenn ein Monitor „kein Signal“ zeigt, für macOS aber noch verbunden ist.
+    func scheduleLidResync() {
+        guard config.resyncAfterLidClose else { return }
+        lidResync?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.lidClosed == true else { return }
+            guard !externalDisplays().isEmpty else { return }  // ohne externe Monitore schläft der Mac ohnehin
+            // Hat der Watchdog gerade erst repariert, nicht noch einmal.
+            guard Date().timeIntervalSince(self.lastRecover) > 15 else { return }
+            self.lastRecover = Date()
+            repairDisplays(reason: "Nach dem Zuklappen neu verbinden") { [weak self] in
+                self?.schedule("nach Zuklappen")
+            }
+        }
+        lidResync = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + config.lidResyncDelaySeconds, execute: work)
     }
 
     func tryRecover(current: Int) {
@@ -431,6 +492,7 @@ func cmdList(showModes: Bool) {
         }
     }
     print("\nExtern: \(snapshot())")
+    if let lid = isLidClosed() { print("Deckel: \(lidText(lid))") }
     if !showModes { print("Alle Modi anzeigen: dockfix list --modes") }
 }
 

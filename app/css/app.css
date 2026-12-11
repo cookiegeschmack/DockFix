@@ -65,4 +65,5 @@ table.displays { width: 100%; border-collapse: collapse; font-variant-numeric: t
 }
 .log .bad { color: var(--uf-danger, #cf4b5a); font-weight: 600; }
 .log .good { color: var(--uf-good, #2a8a74); }
+.log .lid { color: var(--uf-accent); }
 #update-status { margin: 10px 0 0; }
