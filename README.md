@@ -1,32 +1,40 @@
+<p align="center"><img src="app/img/icon-128.png" alt="DockFix" width="96" height="96"></p>
+
 # DockFix
 
-Kleine Menüleisten-App für macOS, die **zwei externe Monitore an einem Thunderbolt-Dock** (z. B. HP Thunderbolt Dock G2) stabil hält.
+Kleine Menüleisten-App für macOS, die **externe Monitore an einem Dock stabil hält**, gedacht für Thunderbolt- und USB-C-Docks mit zwei Monitoren.
 
-Mit nur einem Monitor am Dock läuft alles. Mit zwei Monitoren fällt manchmal einer aus oder wird schwarz. Meist ist das Dock überlastet, weil sich beide Bildsignale und alle USB-Geräte die eine Thunderbolt-3-Leitung zum Mac teilen. Wie das Signal übertragen wird, regelt der Grafiktreiber von macOS, und daran kann keine App etwas ändern. DockFix setzt deshalb an drei anderen Stellen an.
+Typisches Problem: Mit einem Monitor am Dock läuft alles. Mit zwei Monitoren fällt manchmal einer aus, wird schwarz oder findet nach dem Zuklappen des MacBooks kein Signal mehr. Mögliche Ursachen sind ein überlastetes Dock, HDMI-Adapter, die sich nach einer Umstellung nicht neu verbinden, oder Bildwiederholraten, die macOS zwar anbietet, die der Monitor aber gar nicht anzeigen kann. Wie macOS das Signal überträgt, kann keine App ändern. DockFix setzt rundherum an: Es senkt die Last, erkennt Aussetzer, verbindet neu und merkt sich deine Monitoreinstellungen.
 
 ---
 
 ## 📥 Download & Installation
 
-> **Das Repository ist privat.** Download und automatische Updates funktionieren nur auf Macs, auf denen die
-> [GitHub CLI](https://cli.github.com) mit einem Konto mit Zugriff angemeldet ist (`gh auth login`).
-> Für andere Macs: die DMG per AirDrop weitergeben. Automatische Updates bekommen sie erst, wenn das Repo öffentlich wird.
+👉 **[DockFix.dmg herunterladen (neueste Version)](https://github.com/cookiegeschmack/DockFix/releases/latest/download/DockFix.dmg)**
 
-```bash
-gh release download --repo cookiegeschmack/DockFix -p DockFix.dmg
-```
+1. `DockFix.dmg` öffnen und **DockFix** in den Ordner **Programme** ziehen.
+2. **Erster Start:** DockFix ist eine kleine private App ohne Apple-Entwicklerzertifikat. macOS fragt deshalb beim ersten Öffnen einmal nach:
+   - **macOS 15 und neuer:** DockFix einmal öffnen und die Meldung schließen. Dann *Systemeinstellungen → Datenschutz & Sicherheit* öffnen, ganz nach unten scrollen und bei DockFix auf **„Dennoch öffnen“** klicken.
+   - **macOS 13 und 14:** Im Programme-Ordner Rechtsklick auf DockFix → **„Öffnen“** → **„Öffnen“**.
 
-1. `DockFix.dmg` öffnen und **DockFix** in **Programme** ziehen.
-2. Erster Start: Die App ist ad-hoc signiert, also ohne Apple-Entwicklerzertifikat.
-   - macOS 15 und neuer: einmal öffnen, dann *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*.
-   - macOS 13–14: Rechtsklick → „Öffnen“.
+   Die DMG enthält dazu auch die Anleitung „Erster Start – bitte lesen.txt“.
+3. DockFix erscheint als **Monitor-Symbol in der Menüleiste** (oben rechts) und startet ab dann automatisch bei jeder Anmeldung.
 
-   Die DMG enthält dazu die Datei „Erster Start – bitte lesen.txt“.
-3. DockFix erscheint als Symbol in der Menüleiste und trägt sich beim ersten Start als Anmeldeobjekt ein.
+**Voraussetzungen:** macOS 13 Ventura oder neuer, Mac mit Apple-Chip oder Intel.
 
-Voraussetzung: macOS 13 Ventura oder neuer.
+**Updates:** DockFix sucht selbst nach neuen Versionen. Ein Klick installiert sie, deine Einstellungen bleiben erhalten.
 
-*Aus dem Quellcode:* `./install.sh` baut die App, kopiert sie nach `/Applications` und startet sie. Entfernen geht mit `./uninstall.sh`.
+---
+
+## 🚀 Erste Schritte
+
+1. **Dock mit den Monitoren anschließen.** Im Menü des Symbols in der Menüleiste siehst du, wie viele Monitore erkannt werden und wie viele Daten sie ungefähr brauchen.
+2. **Auflösung und Hz einstellen:** Menüleiste → **„Status & Einstellungen …“**. Dort hat jeder Monitor eine Auswahl mit allen Modi. Die Hz-Zahl lässt sich auch direkt im Menü des Monitors ändern.
+3. **Als Profil speichern:** Im gleichen Fenster unter „Profile“ einen Namen eingeben (z. B. „Schreibtisch“) und speichern. DockFix stellt diese Einstellung ab jetzt automatisch wieder her, nach dem Einstecken, Zuklappen und Aufwachen.
+4. **Ein Monitor bleibt schwarz?**
+   - Bei einer bestimmten Hz-Zahl: **„Bleibt schwarz? Modus sperren“**. DockFix schaltet zurück und nutzt diesen Modus nie wieder.
+   - Nach dem Zuklappen: Beim Monitor **„Nach dem Zuklappen Signal neu aufbauen“** ankreuzen.
+   - Zwischendurch: Menüleiste → **„Bildschirme neu verbinden“** oder beim Monitor **„Signal jetzt neu aufbauen“**.
 
 ---
 
@@ -34,120 +42,112 @@ Voraussetzung: macOS 13 Ventura oder neuer.
 
 | Funktion | Was passiert |
 |---|---|
-| **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt. Auf Wunsch wird auch die Auflösung begrenzt. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. |
+| **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt, auf Wunsch auch die Auflösung. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. Für Monitore in einem Profil gilt der Sparmodus nicht. |
+| **Profile** | Merken sich Auflösung und Hz deiner externen Monitore und stellen sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Was du in DockFix änderst, landet automatisch im aktiven Profil. |
 | **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, schaltet DockFix die Bildschirme kurz aus und wieder an. Mac und Dock bauen die Verbindung dabei neu auf. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
-| **Profile** | Ein Profil merkt sich Auflösung und Hz deiner externen Monitore und stellt sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Auflösung und Hz wählst du direkt im Statusfenster, die Hz-Zahl auch in der Menüleiste. Ist ein Profil aktiv, wird es dabei automatisch angepasst. Für Monitore im Profil gilt der Sparmodus nicht. |
-| **Zuklappen** | Klappst du den Laptop zu, stellt macOS alle Monitore neu ein. Monitore hinter HDMI-Adaptern finden danach oft kein Signal mehr, obwohl macOS sie noch als verbunden führt. DockFix wartet deshalb nach dem Zuklappen ein paar Sekunden und verbindet die Bildschirme dann einmal neu. Abschaltbar im Statusfenster. |
-| **Modi sperren** | Manche Monitore bleiben bei bestimmten Modi schwarz, obwohl macOS sie anbietet (z. B. 100 Hz über einen HDMI-Adapter). Mit „Bleibt schwarz? Modus sperren“ (Fenster oder Menüleiste → Monitor) sperrst du den aktuellen Modus. DockFix schaltet dann auf den vorherigen zurück, nutzt den gesperrten Modus nie wieder und schaltet sofort weg, falls macOS ihn von sich aus einstellt, etwa beim Zuklappen. Entsperren geht im Fenster. |
-| **Signal neu aufbauen** | Für einzelne Monitore einschaltbar (Fenster oder Menüleiste → Monitor). Nach dem Zuklappen stellt DockFix den Monitor kurz auf eine andere Hz-Zahl und wieder zurück. Dabei muss der Monitor das Bildsignal komplett neu aufbauen, das wirkt stärker als Aus- und Einschalten. Gedacht für Monitore, die nach dem Zuklappen „kein Signal“ zeigen, obwohl macOS sie als verbunden führt. Auch jederzeit von Hand auslösbar. |
-| **Protokoll** | Jedes Ein- und Ausstecken, jedes Zu- und Aufklappen, jedes Aufwachen und jeder Aussetzer wird mit Uhrzeit und geschätzter Datenrate notiert, in `~/Library/Logs/DockFix.log`. |
-| **Menüleiste** | Zeigt den Status an, z. B. „2 externe Monitore · ca. 26 Gbit/s“. Bei einem Aussetzer erscheint ein ⚠︎. Dazu gibt es „Bildschirme neu verbinden“, „Sparmodus anwenden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
-| **Statusfenster** | Zeigt Monitore mit Auflösung, Hz und Datenrate, die Sparmodus-Einstellungen zum Anklicken und die letzten Protokollzeilen. |
-| **Updates** | DockFix sucht automatisch nach neuen Versionen auf GitHub. Ein Klick lädt das Update, ersetzt die App und startet sie neu. Danach zeigt „Was ist neu?“ die Neuerungen. Grundlage ist das [UpdateFeature](https://github.com/cookiegeschmack/Updatefeature). |
+| **Zuklappen** | Klappst du das MacBook zu, stellt macOS alle Monitore neu ein. DockFix verbindet danach einmal neu (abschaltbar). |
+| **Signal neu aufbauen** | Für einzelne Monitore einschaltbar: Nach dem Zuklappen stellt DockFix den Monitor kurz auf eine andere Hz-Zahl und zurück. Das wirkt stärker als Aus- und Einschalten und hilft, wenn ein Monitor „kein Signal“ zeigt, obwohl macOS ihn als verbunden führt. Lässt sich auch jederzeit von Hand auslösen. |
+| **Modi sperren** | Manche Monitore bleiben bei bestimmten Modi schwarz, obwohl macOS sie anbietet (z. B. eine Hz-Zahl über einen HDMI-Adapter). Gesperrte Modi nutzt DockFix nie. Stellt macOS so einen Modus von sich aus ein, etwa beim Zuklappen, schaltet DockFix sofort weg. |
+| **Menüleiste** | Zeigt den Status, bei einem Aussetzer ein ⚠︎. Pro Monitor gibt es ein Untermenü mit Hz-Auswahl, Neuaufbau und Sperren, dazu Profile, „Bildschirme neu verbinden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
+| **Protokoll** | Ein- und Ausstecken, Zu- und Aufklappen, Aufwachen und jeden Aussetzer notiert DockFix mit Uhrzeit in `~/Library/Logs/DockFix.log`. So lässt sich nachvollziehen, wann ein Monitor ausfällt. |
 
-**Tipp:** Wird ein Monitor schwarz, bleibt aber in macOS angemeldet, kann der Watchdog das nicht erkennen. Dann hilft „Bildschirme neu verbinden“ im Menü (⌘R, solange das Menü offen ist). Für ein globales Tastenkürzel kannst du in der App „Kurzbefehle“ die Aktion „Shell-Skript ausführen“ mit `~/.local/bin/dockfix repair` anlegen.
+### Tipps bei Problemen
+
+- **Am stabilsten** laufen Monitore ohne Umwandlung: DisplayPort-Ausgang → DisplayPort-Eingang bzw. USB-C → DisplayPort. HDMI-Adapter und USB-C-zu-HDMI-Kabel verlieren bei jeder Umstellung (Zuklappen, Aufwachen) leichter das Signal.
+- **Hohe Hz-Zahlen über HDMI** (z. B. 144 Hz bei 2560 × 1440) liegen nah an der Grenze von HDMI 2.0. Bleibt der Monitor ab und zu schwarz, probier eine Stufe weniger (z. B. 120 Hz).
+- Im **Menü des Monitors** helfen oft: automatische Eingangssuche aus, Tiefschlaf bzw. Energiesparmodus aus, FreeSync/Adaptive-Sync aus (macOS nutzt das über HDMI ohnehin nicht).
+- In macOS für den betroffenen Monitor **HDR ausschalten** (Systemeinstellungen → Displays). HDR braucht mehr Bandbreite.
+- Eine aktuelle **Firmware für das Dock** gibt es beim Hersteller des Docks.
 
 ### Einstellungen
 
-Die Einstellungen lassen sich im Statusfenster ändern. Sie stehen in `~/.config/dockfix/config.json`:
+Alles lässt sich im Statusfenster ändern. Gespeichert wird in `~/.config/dockfix/config.json`:
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `maxRefreshHz` | `60` | höchste Bildwiederholrate; reicht 60 nicht, versuch es mit 50 |
+| `maxRefreshHz` | `60` | höchste Bildwiederholrate im Sparmodus |
 | `maxResolution` | `""` | höchste Signal-Auflösung, z. B. `"2560x1440"`; leer heißt keine Grenze |
 | `minExternalDisplays` | `2` | ab wie vielen externen Monitoren der Sparmodus greift |
 | `autoRecover` | `true` | bei Aussetzern automatisch neu verbinden |
 | `recoverCooldownSeconds` | `45` | Mindestabstand zwischen zwei Reparaturversuchen |
 | `maxRecoverAttempts` | `3` | so viele Versuche, dann gibt DockFix auf |
 | `resyncAfterLidClose` | `true` | nach dem Zuklappen einmal neu verbinden |
-| `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten, bevor neu verbunden wird |
-| `blockedModes` | `{}` | gesperrte Modi je Monitor; am einfachsten im Fenster sperren und entsperren |
-| `signalRebuildDisplays` | `[]` | Monitore (Kennungen), deren Signal nach dem Zuklappen neu aufgebaut wird; am einfachsten im Fenster ankreuzen |
+| `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten |
+| `blockedModes` | `{}` | gesperrte Modi je Monitor |
+| `signalRebuildDisplays` | `[]` | Monitore, deren Signal nach dem Zuklappen neu aufgebaut wird |
 
-### Profile
-
-Gespeichert in `~/.config/dockfix/profiles.json`. Monitore werden an Hersteller-, Modell- und Seriennummer erkannt. Das funktioniert auch nach einem Kabelwechsel.
-
-- **Speichern:** Auflösung und Hz einstellen, dann im Statusfenster „Aktuelle Einstellung als Profil speichern“ oder Menü → Profil → „… speichern“.
-- **Automatisch:** Ist der Haken gesetzt, stellt DockFix das Profil wieder her, sobald alle seine Monitore verbunden sind. Passen mehrere Profile, gilt das zuletzt gewählte.
-- **Ändern:** Wählst du in DockFix eine andere Auflösung oder Hz-Zahl, übernimmt DockFix sie ins aktive Profil. Änderungen in den Systemeinstellungen übernimmt DockFix nicht, es stellt beim nächsten Ereignis wieder das Profil her.
-- Fehlt ein Modus, zum Beispiel wegen eines anderen Kabels, nimmt DockFix dieselbe Auflösung mit der nächstniedrigeren Hz-Zahl.
-
-### Terminal-Befehle
-
-`install.sh` legt den Befehl `~/.local/bin/dockfix` an. Er zeigt auf die App:
-
-```bash
-dockfix list            # Monitore, aktuelle Modi und geschätzte Datenrate
-dockfix list --modes    # alle verfügbaren Modi
-dockfix apply           # Sparmodus sofort anwenden
-dockfix set 1 2560x1440 60   # Monitor Nr. 1 gezielt einstellen
-dockfix repair          # Bildschirme aus und wieder an
-```
+Profile stehen in `~/.config/dockfix/profiles.json`. Monitore erkennt DockFix an Hersteller-, Modell- und Seriennummer, auch nach einem Kabelwechsel. Passen mehrere Profile, gilt das zuletzt gewählte. Änderungen in den Systemeinstellungen übernimmt DockFix nicht ins Profil. Ändere Auflösung und Hz deshalb am besten direkt in DockFix.
 
 ### Gut zu wissen
 
-- macOS merkt sich die eingestellte Bildwiederholrate pro Monitor. Das ist so gewollt: Beim nächsten Einstecken startet der Monitor gleich im sparsamen Modus. Zurückstellen geht unter Systemeinstellungen → Displays.
-- Steckst du absichtlich nur einen der beiden Monitore ab, hält DockFix das zunächst für einen Aussetzer. Die Bildschirme gehen dann bis zu dreimal kurz aus und wieder an, danach akzeptiert DockFix den neuen Zustand.
-- Die Datenrate ist eine Schätzung (8 Bit RGB plus etwa 10 % Austastlücke). Sie eignet sich zum Vergleichen, nicht als exakter Messwert.
-- Am stabilsten laufen Monitore ohne Umwandlung: DisplayPort-Ausgang → DisplayPort-Eingang bzw. USB-C → DisplayPort. HDMI-Adapter und USB-C-zu-HDMI-Kabel verlieren bei jeder Umstellung (Zuklappen, Aufwachen) leichter das Signal.
-- Bringt der Sparmodus nichts, liegt es wahrscheinlich nicht an der Datenmenge. Dann helfen eher eine aktuelle Dock-Firmware (das HP-Update läuft nur unter Windows) oder andere Kabel.
+- DockFix stellt Modi so ein, dass macOS sie sich merkt. Zurückstellen geht jederzeit unter Systemeinstellungen → Displays.
+- Steckst du absichtlich einen von zwei Monitoren ab, hält DockFix das zunächst für einen Aussetzer und schaltet die Bildschirme bis zu dreimal kurz aus und an. Danach akzeptiert es den neuen Zustand.
+- Die angezeigte Datenrate ist eine Schätzung (8 Bit RGB plus etwa 10 % Austastlücke). Sie eignet sich zum Vergleichen, nicht als Messwert.
+- **Datenschutz:** DockFix arbeitet komplett lokal. Ins Internet geht es nur für die Update-Suche, und zwar zu GitHub.
+- **Deinstallieren:** DockFix im Menü beenden, unter Systemeinstellungen → Allgemein → Anmeldeobjekte entfernen und die App in den Papierkorb legen. Einstellungen liegen in `~/.config/dockfix/`.
+
+DockFix ist ein privates Hobbyprojekt. Nutzung auf eigene Gefahr, ohne Gewähr.
 
 ---
 
-## 🚀 Neue Version veröffentlichen
+## 🛠️ Für Entwickler
 
-Der Ablauf ist derselbe wie bei EasyKitchen (Details: [Updatefeature – Release-Prozess](https://github.com/cookiegeschmack/Updatefeature/blob/main/docs/03-release-prozess.md)). Installierte Apps prüfen immer das **„Latest Release“** auf GitHub. Ein Release ist also sofort bei allen sichtbar, deshalb vorher testen.
+### Aus dem Quellcode bauen
 
-1. **Branch** für die Änderung anlegen:
+```bash
+./install.sh      # baut DockFix.app, installiert nach /Applications, legt ~/.local/bin/dockfix an
+./uninstall.sh    # entfernt App, Anmeldeobjekt und Terminal-Befehl
+```
+
+Gebaut wird ohne Xcode-Projekt, nur mit den Command Line Tools (`swiftc`): `./scripts/build_mac_app.sh` erzeugt ein Universal Binary und signiert es ad hoc.
+
+### Terminal-Befehle
+
+Dieselbe App funktioniert auch als Terminal-Befehl, über `~/.local/bin/dockfix` (nach `install.sh`) oder `/Applications/DockFix.app/Contents/MacOS/DockFix`:
+
+```bash
+dockfix list                 # Monitore, aktuelle Modi, Profile
+dockfix list --modes         # alle verfügbaren Modi
+dockfix apply                # Profil bzw. Sparmodus sofort anwenden
+dockfix set 1 2560x1440 60   # Monitor Nr. 1 gezielt einstellen
+dockfix repair               # Bildschirme aus und wieder an
+```
+
+### Neue Version veröffentlichen
+
+Installierte Apps prüfen das **„Latest Release“** auf GitHub. Ein Release kommt also sofort bei allen an, deshalb vorher testen.
+
+1. Branch anlegen: `git checkout -b feature/name`
+2. Umsetzen und eine Testversion bauen: `./scripts/build_mac_app.sh && open DockFix.app`. Vorher die installierte DockFix beenden.
+3. Changelog in `app/js/changelog.js` ergänzen (oben unter `@@CHANGELOG_START@@`).
+4. Committen, mergen und veröffentlichen:
    ```bash
-   git checkout -b feature/name      # oder fix/name
-   ```
-2. Umsetzen und **Testversion bauen**. Sie trägt noch die alte Versionsnummer, das ist gewollt:
-   ```bash
-   ./scripts/build_mac_app.sh && open DockFix.app
-   ```
-   Vorher die installierte DockFix im Menü beenden, sonst laufen zwei Watchdogs gleichzeitig.
-3. **Changelog** in `app/js/changelog.js` ergänzen: oben unter `@@CHANGELOG_START@@` einen Eintrag mit `version`, `title` und `items`. Fehlt der Eintrag, legt das Release-Skript ihn aus der Beschreibung an.
-4. Auf dem Branch committen.
-5. **Mergen und veröffentlichen:**
-   ```bash
-   git checkout main && git pull --ff-only
-   git merge --no-ff feature/name -m "Merge: …"
-   git push origin main
-   ./scripts/publish_release.sh 1.1.0 "Titel der Version"
-   git branch -d feature/name && git push origin --delete feature/name
+   git checkout main && git merge --no-ff feature/name && git push
+   ./scripts/publish_release.sh 1.4.0 "Titel der Version"
    ```
 
-`publish_release.sh` trägt die Version in `macos/Info.plist` und `app/index.html` ein, baut App und DMG, committet und pusht die Versionsdateien. Danach erstellt es das GitHub-Release mit `DockFix.dmg` als „Latest“. Ohne Versionsnummer zählt es die letzte Stelle hoch (1.0.3 → 1.0.4). Mehrere Punkte in der Beschreibung trennst du mit `;`.
+`publish_release.sh` trägt die Version in `macos/Info.plist` und `app/index.html` ein, baut App und DMG, committet und pusht die Versionsdateien. Danach erstellt es das GitHub-Release mit `DockFix.dmg` als „Latest“. Versionsnummern: neue Funktionen → 1.x.0, Fehlerbehebungen → 1.x.y.
 
-**Versionsnummern:** neue Funktionen → MINOR (1.0.x → 1.1.0), Fehlerbehebungen → PATCH (1.1.0 → 1.1.1).
-
----
-
-## 🛠️ Technik
+### Aufbau
 
 ```
 DockFix/
 ├── macos/
-│   ├── main.swift            Menüleisten-App, Statusfenster (WKWebView), Bridge, UpdateFeature-Anbindung („// UF:“)
-│   ├── DockFixCore.swift     Monitore, Sparmodus, Watchdog, Protokoll, Terminal-Befehle
-│   ├── UpdateManager.swift   aus dem UpdateFeature (nicht ändern, nur neu kopieren)
+│   ├── main.swift            Menüleisten-App, Statusfenster (WKWebView), Profile, Update-Anbindung
+│   ├── DockFixCore.swift     Monitore, Sparmodus, Profile, Watchdog, Protokoll, Terminal-Befehle
+│   ├── UpdateManager.swift   Update-System (GitHub Releases)
 │   ├── Info.plist
 │   └── AppIcon.icns          aus design/dockfix-logo.svg (design/make_icon.sh)
-├── app/                      Oberfläche des Statusfensters
-│   ├── index.html, css/app.css, js/app.js
+├── app/                      Oberfläche des Statusfensters (HTML/CSS/JS)
 │   ├── js/changelog.js       „Was ist neu?“ und Release-Notizen
-│   └── uf/                   aus dem UpdateFeature (updatefeature.js/.css, whatsnew.js)
-├── scripts/                  aus dem UpdateFeature (bauen, DMG, Release)
+│   └── uf/                   Oberfläche des Update-Systems
+├── scripts/                  bauen, DMG, Release
 ├── design/                   Logo (SVG) und Icon-Skript
 ├── updatefeature.config      App-Name, Repo, Quelldateien
-├── install.sh / uninstall.sh
-└── README.md
+└── install.sh / uninstall.sh
 ```
 
 - **Monitore:** CoreGraphics (`CGDisplayRegisterReconfigurationCallback`, `CGDisplayCopyAllDisplayModes`, `CGConfigureDisplayWithDisplayMode`)
-- **Neu verbinden:** `pmset displaysleepnow`, danach `caffeinate -u`
+- **Neu verbinden:** `pmset displaysleepnow`, danach `caffeinate -u`; Signal-Neuaufbau über einen kurzen Moduswechsel
+- **Zuklappen:** `AppleClamshellState` aus `IOPMrootDomain`
 - **Autostart:** `SMAppService.mainApp` (Anmeldeobjekt, ab macOS 13)
-- **Updates:** [UpdateFeature](https://github.com/cookiegeschmack/Updatefeature) (Stand `859dbbe`). Bei Änderungen am UpdateFeature `macos/UpdateManager.swift`, `app/uf/` und `scripts/` von dort neu kopieren.
-- Baut ohne Xcode-Projekt: `./scripts/build_mac_app.sh` (Universal Binary, ad-hoc signiert)
