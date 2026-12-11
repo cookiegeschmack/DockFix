@@ -1,0 +1,95 @@
+/*
+ * UpdateFeature – Styles für Hinweis (LED), Versions-Chip, Update-Dialog, „Was ist neu?“ und Toast.
+ * Farben über CSS-Variablen anpassbar (z. B. in :root der App überschreiben):
+ *   --uf-accent, --uf-good, --uf-good-soft, --uf-surface, --uf-surface-2, --uf-border, --uf-text, --uf-text-2, --uf-danger
+ */
+:root {
+  --uf-accent: #3f9468; --uf-accent-hover: #347f58;
+  --uf-good: #2a8a74; --uf-good-soft: #dcf2ec;
+  --uf-surface: #ffffff; --uf-surface-2: #f4eff8; --uf-border: #e9e2ef;
+  --uf-text: #2d2838; --uf-text-2: #6c6580; --uf-danger: #cf4b5a;
+  --uf-radius: 14px; --uf-shadow: 0 20px 60px rgba(40, 25, 70, .22);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --uf-accent: #4fb07f; --uf-accent-hover: #66c093; --uf-good: #4fc3a8; --uf-good-soft: #17322c;
+    --uf-surface: #201d1a; --uf-surface-2: #2a2622; --uf-border: #36312b; --uf-text: #f1ede7; --uf-text-2: #b3aba0;
+    --uf-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+  }
+}
+
+/* ---------- Versions-Chip & Hinweis „Update verfügbar“ ---------- */
+.uf-version-chip {
+  border: 1px solid var(--uf-border); background: var(--uf-surface-2); color: var(--uf-text-2); cursor: pointer;
+  font: 650 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 2px 9px; border-radius: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.uf-version-chip:hover { color: var(--uf-text); }
+.uf-version-chip.outdated { text-decoration: line-through; opacity: .7; }
+.uf-pill {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--uf-good) 40%, transparent); background: var(--uf-good-soft); color: var(--uf-good);
+  padding: 4px 12px; border-radius: 20px; font: 600 12.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.uf-pill[hidden] { display: none; }
+.uf-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--uf-good); animation: uf-pulse 1.6s infinite; }
+@keyframes uf-pulse { 50% { opacity: .35; } }
+
+/* ---------- Dialog ---------- */
+.uf-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.uf-modal[hidden] { display: none; }
+.uf-backdrop { position: absolute; inset: 0; background: rgba(20, 15, 10, .45); }
+.uf-card {
+  position: relative; width: 100%; max-width: 520px; max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--uf-surface); color: var(--uf-text); border-radius: 18px; box-shadow: var(--uf-shadow);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.uf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px 8px; }
+.uf-head h2, .uf-wn-head h2 { margin: 0; font-size: 20px; }
+.uf-x { border: 0; background: none; color: var(--uf-text-2); font-size: 15px; cursor: pointer; width: 30px; height: 30px; border-radius: 8px; }
+.uf-x:hover { background: var(--uf-surface-2); }
+.uf-body { padding: 6px 22px 18px; overflow-y: auto; }
+.uf-foot { display: flex; align-items: center; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--uf-border); flex-wrap: wrap; }
+.uf-subfoot { padding: 0 22px 14px; text-align: center; }
+.uf-spacer { flex: 1; }
+.uf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  border: 1px solid var(--uf-border); background: var(--uf-surface); color: var(--uf-text);
+  padding: 8px 15px; border-radius: 9px; font: 600 14px/1.3 inherit;
+}
+.uf-btn:disabled { opacity: .6; cursor: default; }
+.uf-primary { background: var(--uf-accent); border-color: transparent; color: #fff; }
+.uf-primary:hover:not(:disabled) { background: var(--uf-accent-hover); }
+.uf-ghost { background: none; border-color: transparent; color: var(--uf-text-2); }
+.uf-ghost:hover { background: var(--uf-surface-2); color: var(--uf-text); }
+.uf-link { border: 0; background: none; color: var(--uf-accent); cursor: pointer; font: 600 13px/1.4 inherit; }
+.uf-notes { white-space: pre-wrap; font-size: 13.5px; background: var(--uf-surface-2); border-radius: 9px; padding: 12px 14px; max-height: 200px; overflow: auto; margin: 10px 0 4px; }
+.uf-progress { margin-top: 14px; }
+.uf-progress[hidden], .uf-fallback[hidden] { display: none; }
+.uf-progress-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+#uf-text.error { color: var(--uf-danger); }
+.uf-bar { height: 8px; background: var(--uf-surface-2); border-radius: 4px; overflow: hidden; }
+.uf-fill { height: 100%; width: 0; background: var(--uf-accent); transition: width .3s; }
+.uf-fallback { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.uf-stack { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.uf-stack .uf-btn { justify-content: flex-start; text-align: left; }
+
+/* ---------- Was ist neu? ---------- */
+.uf-wn-head { display: flex; align-items: center; gap: 14px; padding: 22px 22px 6px; }
+.uf-wn-head img { width: 52px; height: 52px; flex-shrink: 0; }
+.uf-wn-head p { margin: 2px 0 0; font-size: 13.5px; }
+.uf-wn-body { padding-top: 10px; }
+.uf-wn-entry + .uf-wn-entry { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--uf-border); }
+.uf-wn-ver { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.uf-wn-entry ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.uf-chip { display: inline-block; font-size: 12px; font-weight: 650; padding: 1px 8px; border-radius: 6px; background: var(--uf-surface-2); }
+.uf-muted { color: var(--uf-text-2); }
+.uf-small { font-size: 12px; }
+
+/* ---------- Toast ---------- */
+.uf-toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 1100; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+  background: var(--uf-text); color: var(--uf-surface); padding: 10px 18px; border-radius: 22px;
+  font: 550 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: var(--uf-shadow); transition: opacity .2s, transform .2s;
+}
+.uf-toast.show { opacity: 1; transform: translate(-50%, 0); }

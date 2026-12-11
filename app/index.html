@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Versions-Fallback (publish_release.sh trägt die Version hier ein) -->
+  <meta name="app-version" content="1.0.0">
+  <title>DockFix</title>
+  <link rel="stylesheet" href="uf/updatefeature.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header id="topbar">
+    <strong>DockFix</strong>
+    <span id="status-line" class="status-line">…</span>
+  </header>
+
+  <main>
+    <div id="dropout-banner" class="banner" hidden>
+      ⚠️ Ein Monitor ist ausgefallen. DockFix versucht, die Verbindung neu aufzubauen.
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Monitore</h2>
+        <div class="actions">
+          <button class="btn" data-action="repair" title="Bildschirme kurz aus- und wieder einschalten">Neu verbinden</button>
+          <button class="btn" data-action="apply">Sparmodus anwenden</button>
+        </div>
+      </div>
+      <table class="displays">
+        <thead><tr><th>Monitor</th><th>Ansicht</th><th>Signal</th><th>Hz</th><th class="num">Datenrate</th></tr></thead>
+        <tbody id="display-rows"></tbody>
+        <tfoot><tr><td colspan="4">Extern gesamt (Schätzung)</td><td class="num" id="total-gbps">–</td></tr></tfoot>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Sparmodus</h2>
+      <p class="hint">Weniger Bilddaten bedeuten weniger Last am Dock. Die Ansichtsgröße bleibt möglichst gleich.</p>
+      <form id="settings" class="settings">
+        <label>Höchste Bildwiederholrate
+          <select name="maxRefreshHz">
+            <option value="30">30 Hz</option>
+            <option value="50">50 Hz</option>
+            <option value="60">60 Hz (empfohlen)</option>
+            <option value="75">75 Hz</option>
+            <option value="100">100 Hz</option>
+            <option value="1000">keine Grenze</option>
+          </select>
+        </label>
+        <label>Höchste Signal-Auflösung
+          <select name="maxResolution">
+            <option value="">keine Grenze</option>
+            <option value="3840x2160">3840 × 2160 (4K)</option>
+            <option value="3440x1440">3440 × 1440</option>
+            <option value="2560x1440">2560 × 1440</option>
+            <option value="1920x1080">1920 × 1080</option>
+          </select>
+        </label>
+        <label>Greift ab
+          <select name="minExternalDisplays">
+            <option value="1">1 externem Monitor</option>
+            <option value="2">2 externen Monitoren</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" name="autoRecover"> Bei Aussetzern automatisch neu verbinden</label>
+        <label class="check"><input type="checkbox" id="login-item"> Beim Anmelden starten <span id="login-hint" class="hint"></span></label>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Protokoll</h2>
+        <div class="actions">
+          <button class="btn" data-action="openLog">In Konsole öffnen</button>
+          <button class="btn" data-action="openConfig">Einstellungsdatei zeigen</button>
+          <button class="btn" onclick="WhatsNew.show(true)">Was ist neu?</button>
+        </div>
+      </div>
+      <pre id="log" class="log"></pre>
+      <p class="hint" id="update-status"></p>
+    </section>
+  </main>
+
+  <script src="js/changelog.js"></script>
+  <script src="uf/updatefeature.js"></script>
+  <script src="uf/whatsnew.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+/*
+ * Änderungsprotokoll für „Was ist neu?“ – neueste Version oben.
+ * scripts/publish_release.sh legt einen fehlenden Eintrag automatisch aus der Release-Beschreibung an
+ * und erzeugt aus `title` + `items` die GitHub-Release-Notizen.
+ * WICHTIG: Die Markierung @@CHANGELOG_START@@ nicht entfernen (dort fügt das Skript neue Einträge ein).
+ */
+window.APP_CHANGELOG = [
+  // @@CHANGELOG_START@@
+  {
+    version: '1.0.0',
+    date: '2026-12-11',
+    title: 'Erste Version',
+    items: [
+      '🖥️ Sparmodus: Bei zwei externen Monitoren am Dock wird die Bildwiederholrate auf 60 Hz begrenzt, damit das Dock nicht überlastet.',
+      '🩺 Watchdog: Fällt ein Monitor aus, verbindet DockFix die Bildschirme automatisch neu.',
+      '📋 Protokoll: Jeder Aussetzer wird mit Uhrzeit und Datenrate festgehalten.',
+      '🔄 Updates: Neue Versionen werden automatisch gefunden und mit einem Klick installiert.'
+    ]
+  }
+];

@@ -1,0 +1,528 @@
+// DockFix – Kern: Monitore erkennen, Sparmodus, Watchdog, Protokoll.
+//
+//   1. Sparmodus: Sobald (standardmäßig) zwei externe Monitore dranhängen, werden
+//      Bildwiederholrate und optional die Auflösung begrenzt. Das senkt die
+//      Datenmenge, die durch das Dock muss.
+//   2. Watchdog: Fällt einer von mehreren Monitoren weg, während das Dock noch
+//      verbunden ist, werden die Monitore kurz schlafen gelegt und wieder geweckt.
+//      Dabei handeln Mac und Dock die Verbindung neu aus.
+//   3. Protokoll: Alle Ereignisse landen in ~/Library/Logs/DockFix.log.
+//
+// Wird sowohl von der Menüleisten-App (main.swift) als auch von den Terminal-Befehlen genutzt.
+
+import AppKit
+import CoreGraphics
+import Foundation
+
+// MARK: - Pfade und Protokoll
+
+let home = FileManager.default.homeDirectoryForCurrentUser
+let configURL = home.appendingPathComponent(".config/dockfix/config.json")
+let logURL = home.appendingPathComponent("Library/Logs/DockFix.log")
+
+let timestampFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    return f
+}()
+
+func log(_ message: String) {
+    let line = "[\(timestampFormatter.string(from: Date()))] \(message)\n"
+    let data = line.data(using: .utf8)!
+    FileHandle.standardOutput.write(data)
+    if let handle = try? FileHandle(forWritingTo: logURL) {
+        handle.seekToEndOfFile()
+        handle.write(data)
+        try? handle.close()
+    } else {
+        try? FileManager.default.createDirectory(
+            at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: logURL)
+    }
+}
+
+/// Die letzten Zeilen des Protokolls (für das Statusfenster).
+func recentLogLines(_ count: Int) -> [String] {
+    guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }
+    return Array(text.split(separator: "\n").suffix(count).map(String.init))
+}
+
+// MARK: - Konfiguration
+
+struct Config: Codable {
+    /// Höchste Bildwiederholrate für externe Monitore im Sparmodus.
+    var maxRefreshHz: Double = 60
+    /// Höchste Signal-Auflösung in Pixeln, z. B. "2560x1440". Leer = keine Grenze.
+    var maxResolution: String? = ""
+    /// Sparmodus erst ab so vielen externen Monitoren.
+    var minExternalDisplays: Int = 2
+    /// Monitore bei einem Aussetzer automatisch schlafen legen und wieder wecken.
+    var autoRecover: Bool = true
+    /// Mindestabstand zwischen zwei Reparaturversuchen in Sekunden.
+    var recoverCooldownSeconds: Double = 45
+    /// Nach so vielen erfolglosen Versuchen gibt der Watchdog auf.
+    var maxRecoverAttempts: Int = 3
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Config()
+        maxRefreshHz = try c.decodeIfPresent(Double.self, forKey: .maxRefreshHz) ?? d.maxRefreshHz
+        maxResolution = try c.decodeIfPresent(String.self, forKey: .maxResolution) ?? ""
+        minExternalDisplays = try c.decodeIfPresent(Int.self, forKey: .minExternalDisplays) ?? d.minExternalDisplays
+        autoRecover = try c.decodeIfPresent(Bool.self, forKey: .autoRecover) ?? d.autoRecover
+        recoverCooldownSeconds = try c.decodeIfPresent(Double.self, forKey: .recoverCooldownSeconds) ?? d.recoverCooldownSeconds
+        maxRecoverAttempts = try c.decodeIfPresent(Int.self, forKey: .maxRecoverAttempts) ?? d.maxRecoverAttempts
+    }
+
+    /// maxResolution als (Breite, Höhe), falls gesetzt und lesbar.
+    var maxPixels: (Int, Int)? {
+        guard let s = maxResolution?.lowercased(), !s.isEmpty else { return nil }
+        let parts = s.split(separator: "x").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        return parts.count == 2 ? (parts[0], parts[1]) : nil
+    }
+
+    var summary: String {
+        "max. \(Int(maxRefreshHz)) Hz, max. Auflösung \(maxPixels.map { "\($0.0)x\($0.1)" } ?? "unbegrenzt"), "
+            + "Sparmodus ab \(minExternalDisplays) externen Monitoren, "
+            + "Auto-Reparatur \(autoRecover ? "an" : "aus")"
+    }
+}
+
+func loadConfig() -> Config {
+    if let data = try? Data(contentsOf: configURL) {
+        if let config = try? JSONDecoder().decode(Config.self, from: data) { return config }
+        log("Konfiguration \(configURL.path) ist fehlerhaft, nutze Standardwerte.")
+        return Config()
+    }
+    // Noch keine Datei: Standard anlegen, damit man sie bearbeiten kann.
+    saveConfig(Config())
+    return Config()
+}
+
+func saveConfig(_ config: Config) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    guard let data = try? encoder.encode(config) else { return }
+    try? FileManager.default.createDirectory(
+        at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: configURL)
+}
+
+// MARK: - Monitore und Modi
+
+func onlineDisplays() -> [CGDirectDisplayID] {
+    var count: UInt32 = 0
+    guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
+    return Array(ids.prefix(Int(count)))
+}
+
+func externalDisplays() -> [CGDirectDisplayID] {
+    onlineDisplays().filter { CGDisplayIsBuiltin($0) == 0 }
+}
+
+func displayName(_ id: CGDirectDisplayID) -> String {
+    for screen in NSScreen.screens {
+        if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+            number.uint32Value == id
+        {
+            return screen.localizedName
+        }
+    }
+    return String(format: "Monitor %04X:%04X", CGDisplayVendorNumber(id), CGDisplayModelNumber(id))
+}
+
+func usableModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
+    let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
+    let all = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
+    return all.filter { $0.isUsableForDesktopGUI() }
+}
+
+/// Grobe Datenrate des Bildsignals: 8 Bit RGB plus ca. 10 % Austastlücke.
+func estimatedGbps(_ m: CGDisplayMode) -> Double {
+    let hz = m.refreshRate > 0 ? m.refreshRate : 60
+    return Double(m.pixelWidth * m.pixelHeight) * hz * 24 * 1.1 / 1e9
+}
+
+func hzText(_ m: CGDisplayMode) -> String {
+    guard m.refreshRate > 0 else { return "? Hz" }
+    let whole = m.refreshRate.rounded() == m.refreshRate
+    return String(format: whole ? "%.0f Hz" : "%.2f Hz", m.refreshRate)
+}
+
+func describe(_ m: CGDisplayMode) -> String {
+    var s = "\(m.width)x\(m.height) @ \(hzText(m))"
+    if m.pixelWidth != m.width { s += " (HiDPI, Signal \(m.pixelWidth)x\(m.pixelHeight))" }
+    return s + String(format: ", ca. %.1f Gbit/s", estimatedGbps(m))
+}
+
+func fits(_ m: CGDisplayMode, _ c: Config) -> Bool {
+    if m.refreshRate > c.maxRefreshHz + 0.5 { return false }
+    if let (w, h) = c.maxPixels, m.pixelWidth > w || m.pixelHeight > h { return false }
+    return true
+}
+
+/// Bester Modus innerhalb der Grenzen. Bevorzugt dieselbe Ansichtsgröße wie bisher,
+/// damit Fenster und Schrift gleich groß bleiben; dann möglichst scharf, dann möglichst viele Hz.
+func bestMode(for id: CGDirectDisplayID, current: CGDisplayMode, config c: Config) -> CGDisplayMode? {
+    let candidates = usableModes(id).filter { fits($0, c) }
+    let sameLook = candidates.filter { $0.width == current.width && $0.height == current.height }
+    let pool = sameLook.isEmpty ? candidates : sameLook
+    return pool.max { a, b in
+        let pa = a.pixelWidth * a.pixelHeight
+        let pb = b.pixelWidth * b.pixelHeight
+        if pa != pb { return pa < pb }
+        if a.refreshRate != b.refreshRate { return a.refreshRate < b.refreshRate }
+        return a.width * a.height < b.width * b.height
+    }
+}
+
+/// Stellt den Modus ein. "permanently": macOS merkt sich die Einstellung für diesen Monitor,
+/// beim nächsten Einstecken startet er gleich mit dem sparsamen Modus.
+func setMode(_ id: CGDirectDisplayID, _ mode: CGDisplayMode) -> Bool {
+    var config: CGDisplayConfigRef?
+    guard CGBeginDisplayConfiguration(&config) == .success else { return false }
+    guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success else {
+        CGCancelDisplayConfiguration(config)
+        return false
+    }
+    return CGCompleteDisplayConfiguration(config, .permanently) == .success
+}
+
+/// Setzt alle externen Monitore auf einen Modus innerhalb der Grenzen. Gibt die Zahl der Umstellungen zurück.
+@discardableResult
+func enforceLimits(_ c: Config) -> Int {
+    var changed = 0
+    for id in externalDisplays() {
+        guard let current = CGDisplayCopyDisplayMode(id) else { continue }
+        let name = displayName(id)
+        if fits(current, c) { continue }
+        guard let target = bestMode(for: id, current: current, config: c) else {
+            log("Sparmodus: Für \(name) gibt es keinen Modus innerhalb der Grenzen.")
+            continue
+        }
+        if target.ioDisplayModeID == current.ioDisplayModeID { continue }
+        log("Sparmodus: \(name): \(describe(current)) → \(describe(target))")
+        if setMode(id, target) {
+            changed += 1
+        } else {
+            log("Sparmodus: Umschalten bei \(name) fehlgeschlagen.")
+        }
+    }
+    return changed
+}
+
+func snapshot() -> String {
+    let ids = externalDisplays()
+    if ids.isEmpty { return "keine externen Monitore" }
+    var total = 0.0
+    let parts = ids.map { id -> String in
+        guard let m = CGDisplayCopyDisplayMode(id) else { return "\(displayName(id)): ?" }
+        total += estimatedGbps(m)
+        return "\(displayName(id)): \(describe(m))"
+    }
+    return parts.joined(separator: " | ") + String(format: " | gesamt ca. %.1f Gbit/s", total)
+}
+
+/// Alle Monitore als einfache Werte (für das Statusfenster).
+func displayStates() -> [[String: Any]] {
+    onlineDisplays().compactMap { id in
+        guard let m = CGDisplayCopyDisplayMode(id) else { return nil }
+        return [
+            "name": displayName(id),
+            "builtin": CGDisplayIsBuiltin(id) != 0,
+            "look": "\(m.width)×\(m.height)",
+            "signal": "\(m.pixelWidth)×\(m.pixelHeight)",
+            "hidpi": m.pixelWidth != m.width,
+            "hz": hzText(m),
+            "gbps": (estimatedGbps(m) * 10).rounded() / 10,
+        ]
+    }
+}
+
+// MARK: - Reparatur (Monitore schlafen legen und wecken)
+
+func runTool(_ path: String, _ args: [String], wait: Bool) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    do {
+        try p.run()
+        if wait { p.waitUntilExit() }
+    } catch {
+        log("Konnte \(path) nicht starten: \(error.localizedDescription)")
+    }
+}
+
+func displaysSleep() { runTool("/usr/bin/pmset", ["displaysleepnow"], wait: true) }
+func displaysWake() { runTool("/usr/bin/caffeinate", ["-u", "-t", "2"], wait: false) }
+
+/// Bildschirme aus und nach 3 s wieder an, ohne den Hauptthread zu blockieren.
+func repairDisplays(reason: String, then done: (() -> Void)? = nil) {
+    log("\(reason): Bildschirme aus und wieder an …")
+    displaysSleep()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        displaysWake()
+        done?()
+    }
+}
+
+// MARK: - Watchdog
+
+final class Watcher {
+    var config = Config()
+    var lastIDs = Set<CGDirectDisplayID>()
+    var names: [CGDirectDisplayID: String] = [:]
+    var peakCount = 0
+    var inDropout = false
+    var attempts = 0
+    var lastRecover = Date.distantPast
+    var lastSnapshot = ""
+    var pending: DispatchWorkItem?
+    var timer: Timer?
+    /// Wird nach jeder Prüfung aufgerufen (Menüleiste und Statusfenster aktualisieren).
+    var onChange: (() -> Void)?
+
+    func start() {
+        config = loadConfig()
+        log("DockFix gestartet (\(config.summary)).")
+        activeWatcher = self
+        CGDisplayRegisterReconfigurationCallback(displayChanged, nil)
+
+        let center = NSWorkspace.shared.notificationCenter
+        let events: [(Notification.Name, String)] = [
+            (NSWorkspace.willSleepNotification, "Mac geht in den Ruhezustand"),
+            (NSWorkspace.didWakeNotification, "Mac ist aufgewacht"),
+            (NSWorkspace.screensDidSleepNotification, "Bildschirme aus"),
+            (NSWorkspace.screensDidWakeNotification, "Bildschirme an"),
+        ]
+        for (name, text) in events {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                log("Ereignis: \(text)")
+                self?.schedule("Aufwachen/Schlafen")
+            }
+        }
+
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.evaluate(trigger: "Intervall")
+        }
+        schedule("Start")
+    }
+
+    /// Neue Einstellungen übernehmen und sofort anwenden.
+    func updateConfig(_ newConfig: Config) {
+        config = newConfig
+        saveConfig(newConfig)
+        log("Einstellungen geändert (\(newConfig.summary)).")
+        if externalDisplays().count >= newConfig.minExternalDisplays { enforceLimits(newConfig) }
+        schedule("Einstellungen")
+    }
+
+    /// Fasst mehrere schnell aufeinanderfolgende Ereignisse zu einer Prüfung zusammen.
+    func schedule(_ trigger: String) {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.evaluate(trigger: trigger) }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    func evaluate(trigger: String) {
+        let ids = Set(externalDisplays())
+        let added = ids.subtracting(lastIDs)
+        let removed = lastIDs.subtracting(ids)
+        for id in added { names[id] = displayName(id) }
+        let changed = !added.isEmpty || !removed.isEmpty
+
+        if changed {
+            for id in removed { log("− getrennt: \(names[id] ?? "Monitor \(id)")") }
+            for id in added { log("+ verbunden: \(names[id] ?? "Monitor \(id)")") }
+            log("Externe Monitore jetzt: \(ids.count)")
+        }
+        lastIDs = ids
+
+        if ids.isEmpty {
+            // Dock abgezogen: kein Aussetzer, alles zurücksetzen.
+            if peakCount > 0 { log("Keine externen Monitore mehr (Dock vermutlich getrennt).") }
+            peakCount = 0
+            inDropout = false
+            attempts = 0
+        } else if ids.count >= peakCount {
+            if inDropout { log("Wiederhergestellt: alle \(ids.count) Monitore sind wieder da.") }
+            peakCount = ids.count
+            inDropout = false
+            attempts = 0
+        } else {
+            // Weniger Monitore als vorher, Dock aber noch dran: das ist der Aussetzer.
+            if !inDropout {
+                inDropout = true
+                log("AUSSETZER: \(ids.count) von \(peakCount) externen Monitoren aktiv (Auslöser: \(trigger)).")
+                if !lastSnapshot.isEmpty { log("Zustand davor: \(lastSnapshot)") }
+            }
+            tryRecover(current: ids.count)
+        }
+
+        if changed || trigger == "Start" || trigger == "Einstellungen" {
+            if ids.count >= config.minExternalDisplays {
+                enforceLimits(config)
+            }
+            // Nur einen vollständigen Zustand als "davor" merken, nicht den kaputten.
+            if !inDropout {
+                lastSnapshot = snapshot()
+                if !ids.isEmpty && changed { log("Zustand: \(lastSnapshot)") }
+            }
+        }
+        onChange?()
+    }
+
+    func tryRecover(current: Int) {
+        guard config.autoRecover else { return }
+        guard Date().timeIntervalSince(lastRecover) >= config.recoverCooldownSeconds else { return }
+        if attempts >= config.maxRecoverAttempts {
+            log("Gebe nach \(attempts) Versuchen auf und akzeptiere \(current) Monitor(e). "
+                + "Monitor oder Dock neu einstecken setzt das zurück.")
+            peakCount = current
+            inDropout = false
+            attempts = 0
+            return
+        }
+        attempts += 1
+        lastRecover = Date()
+        repairDisplays(reason: "Reparaturversuch \(attempts)/\(config.maxRecoverAttempts)") { [weak self] in
+            self?.schedule("nach Reparatur")
+        }
+    }
+}
+
+weak var activeWatcher: Watcher?
+
+let displayChanged: CGDisplayReconfigurationCallBack = { _, flags, _ in
+    if flags.contains(.beginConfigurationFlag) { return }
+    activeWatcher?.schedule("Monitor-Ereignis")
+}
+
+// MARK: - Terminal-Befehle
+
+func cmdList(showModes: Bool) {
+    let ids = onlineDisplays()
+    if ids.isEmpty {
+        print("Keine Monitore gefunden.")
+        return
+    }
+    for (index, id) in ids.enumerated() {
+        let kind = CGDisplayIsBuiltin(id) != 0 ? "intern" : "extern"
+        print("[\(index)] \(displayName(id)) (\(kind))")
+        guard let current = CGDisplayCopyDisplayMode(id) else { continue }
+        print("    aktuell: \(describe(current))")
+        guard showModes else { continue }
+        var seen = Set<String>()
+        let modes = usableModes(id).sorted {
+            if $0.width * $0.height != $1.width * $1.height { return $0.width * $0.height > $1.width * $1.height }
+            if $0.pixelWidth != $1.pixelWidth { return $0.pixelWidth > $1.pixelWidth }
+            return $0.refreshRate > $1.refreshRate
+        }
+        for m in modes {
+            let line = describe(m)
+            if !seen.insert(line).inserted { continue }
+            let mark = m.ioDisplayModeID == current.ioDisplayModeID ? "*" : " "
+            print("    \(mark) \(line)")
+        }
+    }
+    print("\nExtern: \(snapshot())")
+    if !showModes { print("Alle Modi anzeigen: dockfix list --modes") }
+}
+
+func cmdApply() {
+    let config = loadConfig()
+    print("Grenzen: \(config.summary)")
+    let n = enforceLimits(config)
+    print(n == 0 ? "Alle externen Monitore liegen schon innerhalb der Grenzen." : "\(n) Monitor(e) umgestellt.")
+    print("Extern: \(snapshot())")
+}
+
+/// dockfix set <Nr> <BreitexHöhe> [Hz] – Breite x Höhe wie in den Systemeinstellungen ("sieht aus wie").
+func cmdSet(_ args: [String]) -> Int32 {
+    let ids = onlineDisplays()
+    guard args.count >= 2, let index = Int(args[0]), ids.indices.contains(index) else {
+        print("Aufruf: dockfix set <Nr> <BreitexHöhe> [Hz]   (Nr aus 'dockfix list')")
+        return 1
+    }
+    let size = args[1].lowercased().split(separator: "x").compactMap { Int($0) }
+    guard size.count == 2 else {
+        print("Auflösung bitte als BreitexHöhe angeben, z. B. 2560x1440.")
+        return 1
+    }
+    let hz = args.count >= 3 ? Double(args[2]) : nil
+    let id = ids[index]
+    let matches = usableModes(id).filter { m in
+        m.width == size[0] && m.height == size[1] && (hz == nil || abs(m.refreshRate - hz!) < 0.6)
+    }
+    guard let mode = matches.max(by: {
+        $0.pixelWidth != $1.pixelWidth ? $0.pixelWidth < $1.pixelWidth : $0.refreshRate < $1.refreshRate
+    }) else {
+        print("Diesen Modus bietet \(displayName(id)) nicht an. Verfügbare Modi: dockfix list --modes")
+        return 1
+    }
+    if setMode(id, mode) {
+        log("Manuell: \(displayName(id)) → \(describe(mode))")
+        return 0
+    }
+    print("Umschalten fehlgeschlagen.")
+    return 1
+}
+
+func cmdRepair() {
+    log("Manuelle Reparatur: Bildschirme aus und wieder an …")
+    displaysSleep()
+    Thread.sleep(forTimeInterval: 3)
+    runTool("/usr/bin/caffeinate", ["-u", "-t", "2"], wait: true)
+    Thread.sleep(forTimeInterval: 3)
+    log("Nach Reparatur: \(snapshot())")
+}
+
+func printHelp() {
+    print(
+        """
+        DockFix – zwei Monitore am Thunderbolt-Dock stabil halten
+
+        Normalerweise läuft DockFix als App in der Menüleiste. Zusätzlich gibt es diese Befehle:
+
+          dockfix list [--modes]       Monitore und aktuelle Modi anzeigen (mit --modes: alle Modi)
+          dockfix apply                Sparmodus jetzt auf alle externen Monitore anwenden
+          dockfix set <Nr> <BxH> [Hz]  Einen Monitor gezielt einstellen, z. B. dockfix set 1 2560x1440 60
+          dockfix repair               Bildschirme aus- und wieder einschalten (bei Blackscreen)
+          dockfix watch                Watchdog ohne Menüleiste im Terminal laufen lassen
+
+        Konfiguration: \(configURL.path)
+        Protokoll:     \(logURL.path)
+        """)
+}
+
+/// Führt einen Terminal-Befehl aus. Gibt nil zurück, wenn kein bekannter Befehl übergeben wurde
+/// (dann startet die Menüleisten-App).
+func runCommandLine(_ arguments: [String]) -> Int32? {
+    guard let command = arguments.first else { return nil }
+    switch command {
+    case "list":
+        cmdList(showModes: arguments.contains("--modes"))
+    case "apply":
+        cmdApply()
+    case "set":
+        return cmdSet(Array(arguments.dropFirst()))
+    case "repair":
+        cmdRepair()
+    case "watch":
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let watcher = Watcher()
+        watcher.start()
+        app.run()
+    case "help", "--help", "-h":
+        printHelp()
+    default:
+        return nil
+    }
+    return 0
+}
