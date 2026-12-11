@@ -76,7 +76,16 @@
       if (!d.builtin && d.modes && d.modes.length) {
         const options = d.modes.map(m =>
           `<option value="${esc(m.id)}"${m.id === d.mode ? ' selected' : ''}>${esc(m.label)}${m.overLimit ? ' ⚠︎' : ''}</option>`).join('');
-        setting = `<select class="mode-select" data-key="${esc(d.key)}" aria-label="Auflösung und Hz für ${esc(d.name)}">${options}</select>`;
+        setting = `<select class="mode-select" data-key="${esc(d.key)}" aria-label="Auflösung und Hz für ${esc(d.name)}">${options}</select>
+          <div class="rebuild">
+            <label class="check small"><input type="checkbox" data-rebuild-key="${esc(d.key)}"${d.rebuild ? ' checked' : ''}> Nach dem Zuklappen Signal neu aufbauen</label>
+            <button class="link" type="button" data-rebuild-now="${esc(d.key)}" title="Kurz andere Hz-Zahl, dann zurück – hilft bei „kein Signal“">jetzt</button>
+          </div>
+          <div class="rebuild">
+            <button class="link" type="button" data-block="${esc(d.key)}" title="Sperrt den aktuellen Modus und schaltet zurück">Bleibt schwarz? Modus sperren</button>
+            ${(d.blocked || []).length ? `<span class="hint blocked">Gesperrt: ${d.blocked.map(b =>
+              `${esc(b.label)} <button class="link" type="button" data-unblock="${esc(d.key)}" data-mode="${esc(b.id)}">entsperren</button>`).join(', ')}</span>` : ''}
+          </div>`;
       }
       return `<tr class="${d.builtin ? 'muted' : ''}">
         <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}</td>
@@ -111,6 +120,16 @@
   $('display-rows').addEventListener('change', e => {
     const sel = e.target.closest('.mode-select');
     if (sel) send('setMode', { key: sel.dataset.key, mode: sel.value });
+    const box = e.target.closest('[data-rebuild-key]');
+    if (box) send('setRebuild', { key: box.dataset.rebuildKey, enabled: box.checked });
+  });
+  $('display-rows').addEventListener('click', e => {
+    const btn = e.target.closest('[data-rebuild-now]');
+    if (btn) send('rebuildNow', { key: btn.dataset.rebuildNow });
+    const block = e.target.closest('[data-block]');
+    if (block) send('blockMode', { key: block.dataset.block });
+    const unblock = e.target.closest('[data-unblock]');
+    if (unblock) send('unblockMode', { key: unblock.dataset.unblock, mode: unblock.dataset.mode });
   });
 
   // Profile

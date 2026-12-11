@@ -101,3 +101,8 @@ table.displays { width: 100%; border-collapse: collapse; font-variant-numeric: t
   -webkit-user-select: text; user-select: text;
 }
 .new-profile input.invalid { border-color: var(--uf-danger, #cf4b5a); }
+
+.rebuild { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.link { font: inherit; font-size: 12.5px; background: none; border: 0; padding: 0; color: var(--uf-accent); cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.hint.blocked { margin: 0; }

@@ -38,6 +38,8 @@ Voraussetzung: macOS 13 Ventura oder neuer.
 | **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, schaltet DockFix die Bildschirme kurz aus und wieder an. Mac und Dock bauen die Verbindung dabei neu auf. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
 | **Profile** | Ein Profil merkt sich Auflösung und Hz deiner externen Monitore und stellt sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Auflösung und Hz wählst du direkt im Statusfenster, die Hz-Zahl auch in der Menüleiste. Ist ein Profil aktiv, wird es dabei automatisch angepasst. Für Monitore im Profil gilt der Sparmodus nicht. |
 | **Zuklappen** | Klappst du den Laptop zu, stellt macOS alle Monitore neu ein. Monitore hinter HDMI-Adaptern finden danach oft kein Signal mehr, obwohl macOS sie noch als verbunden führt. DockFix wartet deshalb nach dem Zuklappen ein paar Sekunden und verbindet die Bildschirme dann einmal neu. Abschaltbar im Statusfenster. |
+| **Modi sperren** | Manche Monitore bleiben bei bestimmten Modi schwarz, obwohl macOS sie anbietet (z. B. 100 Hz über einen HDMI-Adapter). Mit „Bleibt schwarz? Modus sperren“ (Fenster oder Menüleiste → Monitor) sperrst du den aktuellen Modus. DockFix schaltet dann auf den vorherigen zurück, nutzt den gesperrten Modus nie wieder und schaltet sofort weg, falls macOS ihn von sich aus einstellt, etwa beim Zuklappen. Entsperren geht im Fenster. |
+| **Signal neu aufbauen** | Für einzelne Monitore einschaltbar (Fenster oder Menüleiste → Monitor). Nach dem Zuklappen stellt DockFix den Monitor kurz auf eine andere Hz-Zahl und wieder zurück. Dabei muss der Monitor das Bildsignal komplett neu aufbauen, das wirkt stärker als Aus- und Einschalten. Gedacht für Monitore, die nach dem Zuklappen „kein Signal“ zeigen, obwohl macOS sie als verbunden führt. Auch jederzeit von Hand auslösbar. |
 | **Protokoll** | Jedes Ein- und Ausstecken, jedes Zu- und Aufklappen, jedes Aufwachen und jeder Aussetzer wird mit Uhrzeit und geschätzter Datenrate notiert, in `~/Library/Logs/DockFix.log`. |
 | **Menüleiste** | Zeigt den Status an, z. B. „2 externe Monitore · ca. 26 Gbit/s“. Bei einem Aussetzer erscheint ein ⚠︎. Dazu gibt es „Bildschirme neu verbinden“, „Sparmodus anwenden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
 | **Statusfenster** | Zeigt Monitore mit Auflösung, Hz und Datenrate, die Sparmodus-Einstellungen zum Anklicken und die letzten Protokollzeilen. |
@@ -59,6 +61,8 @@ Die Einstellungen lassen sich im Statusfenster ändern. Sie stehen in `~/.config
 | `maxRecoverAttempts` | `3` | so viele Versuche, dann gibt DockFix auf |
 | `resyncAfterLidClose` | `true` | nach dem Zuklappen einmal neu verbinden |
 | `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten, bevor neu verbunden wird |
+| `blockedModes` | `{}` | gesperrte Modi je Monitor; am einfachsten im Fenster sperren und entsperren |
+| `signalRebuildDisplays` | `[]` | Monitore (Kennungen), deren Signal nach dem Zuklappen neu aufgebaut wird; am einfachsten im Fenster ankreuzen |
 
 ### Profile
 

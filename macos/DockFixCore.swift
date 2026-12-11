@@ -67,6 +67,11 @@ struct Config: Codable {
     var resyncAfterLidClose: Bool = true
     /// Wartezeit nach dem Zuklappen, bis macOS die Monitore umgestellt hat.
     var lidResyncDelaySeconds: Double = 4
+    /// Monitore (Kennungen), deren Signal nach dem Zuklappen komplett neu aufgebaut wird
+    /// (kurz andere Hz-Zahl, dann zurück).
+    var signalRebuildDisplays: [String] = []
+    /// Gesperrte Modi je Monitor (Kennung → Modus-Kennungen): Modi, bei denen der Monitor schwarz bleibt.
+    var blockedModes: [String: [String]] = [:]
 
     init() {}
 
@@ -81,6 +86,8 @@ struct Config: Codable {
         maxRecoverAttempts = try c.decodeIfPresent(Int.self, forKey: .maxRecoverAttempts) ?? d.maxRecoverAttempts
         resyncAfterLidClose = try c.decodeIfPresent(Bool.self, forKey: .resyncAfterLidClose) ?? d.resyncAfterLidClose
         lidResyncDelaySeconds = try c.decodeIfPresent(Double.self, forKey: .lidResyncDelaySeconds) ?? d.lidResyncDelaySeconds
+        signalRebuildDisplays = try c.decodeIfPresent([String].self, forKey: .signalRebuildDisplays) ?? []
+        blockedModes = try c.decodeIfPresent([String: [String]].self, forKey: .blockedModes) ?? [:]
     }
 
     /// maxResolution als (Breite, Höhe), falls gesetzt und lesbar.
@@ -95,12 +102,19 @@ struct Config: Codable {
             + "Sparmodus ab \(minExternalDisplays) externen Monitoren, "
             + "Auto-Reparatur \(autoRecover ? "an" : "aus"), "
             + "neu verbinden nach Zuklappen \(resyncAfterLidClose ? "an" : "aus")"
+            + (signalRebuildDisplays.isEmpty ? "" : ", Signal-Neuaufbau für \(signalRebuildDisplays.count) Monitor(e)")
     }
 }
 
+/// Gesperrte Modi der aktuellen Konfiguration; usableModes() lässt sie weg.
+var blockedModeIDs: [String: [String]] = [:]
+
 func loadConfig() -> Config {
     if let data = try? Data(contentsOf: configURL) {
-        if let config = try? JSONDecoder().decode(Config.self, from: data) { return config }
+        if let config = try? JSONDecoder().decode(Config.self, from: data) {
+            blockedModeIDs = config.blockedModes
+            return config
+        }
         log("Konfiguration \(configURL.path) ist fehlerhaft, nutze Standardwerte.")
         return Config()
     }
@@ -110,6 +124,7 @@ func loadConfig() -> Config {
 }
 
 func saveConfig(_ config: Config) {
+    blockedModeIDs = config.blockedModes
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     guard let data = try? encoder.encode(config) else { return }
@@ -164,10 +179,45 @@ func displayName(_ id: CGDirectDisplayID) -> String {
     return String(format: "Monitor %04X:%04X", CGDisplayVendorNumber(id), CGDisplayModelNumber(id))
 }
 
-func usableModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
+/// Alle Modi, die macOS für den Monitor anbietet – auch gesperrte.
+func allModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
     let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
     let all = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
     return all.filter { $0.isUsableForDesktopGUI() }
+}
+
+/// Nutzbare Modi ohne die gesperrten. Sparmodus, Profile, Neuaufbau und Auswahllisten nutzen nur diese.
+func usableModes(_ id: CGDirectDisplayID) -> [CGDisplayMode] {
+    let blocked = Set(blockedModeIDs[displayKey(id)] ?? [])
+    return allModes(id).filter { !blocked.contains(modeID($0)) }
+}
+
+func isBlocked(_ id: CGDirectDisplayID, _ mode: CGDisplayMode) -> Bool {
+    (blockedModeIDs[displayKey(id)] ?? []).contains(modeID(mode))
+}
+
+/// Ersatz für einen gesperrten Modus: Modus aus dem aktiven Profil, sonst dieselbe Auflösung mit der
+/// nächstniedrigeren Hz-Zahl (oder der nächsthöheren), sonst der beste andere Modus.
+func safeMode(for id: CGDirectDisplayID, instead current: CGDisplayMode) -> CGDisplayMode? {
+    let modes = usableModes(id)
+    if let profile = chooseProfile(loadProfiles(), connected: Set(externalsByKey().keys)),
+        let entry = profile.displays.first(where: { $0.key == displayKey(id) }),
+        let match = modes.first(where: { entry.matches($0) })
+    {
+        return match
+    }
+    let same = modes.filter {
+        $0.width == current.width && $0.height == current.height
+            && $0.pixelWidth == current.pixelWidth && $0.pixelHeight == current.pixelHeight
+    }
+    if let lower = same.filter({ $0.refreshRate < current.refreshRate }).max(by: { $0.refreshRate < $1.refreshRate }) {
+        return lower
+    }
+    if let higher = same.min(by: { $0.refreshRate < $1.refreshRate }) { return higher }
+    return modes.max { a, b in
+        a.pixelWidth * a.pixelHeight != b.pixelWidth * b.pixelHeight
+            ? a.pixelWidth * a.pixelHeight < b.pixelWidth * b.pixelHeight : a.refreshRate < b.refreshRate
+    }
 }
 
 /// Grobe Datenrate des Bildsignals: 8 Bit RGB plus ca. 10 % Austastlücke.
@@ -211,14 +261,14 @@ func bestMode(for id: CGDirectDisplayID, current: CGDisplayMode, config c: Confi
 
 /// Stellt den Modus ein. "permanently": macOS merkt sich die Einstellung für diesen Monitor,
 /// beim nächsten Einstecken startet er gleich mit dem sparsamen Modus.
-func setMode(_ id: CGDirectDisplayID, _ mode: CGDisplayMode) -> Bool {
+func setMode(_ id: CGDirectDisplayID, _ mode: CGDisplayMode, permanently: Bool = true) -> Bool {
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { return false }
     guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success else {
         CGCancelDisplayConfiguration(config)
         return false
     }
-    return CGCompleteDisplayConfiguration(config, .permanently) == .success
+    return CGCompleteDisplayConfiguration(config, permanently ? .permanently : .forSession) == .success
 }
 
 /// Setzt alle externen Monitore auf einen Modus innerhalb der Grenzen. Gibt die Zahl der Umstellungen zurück.
@@ -276,6 +326,11 @@ func displayStates(modesFor config: Config? = nil) -> [[String: Any]] {
             "mode": modeID(m),
         ]
         if let config, !builtin {
+            state["rebuild"] = config.signalRebuildDisplays.contains(displayKey(id))
+            let blocked = Set(config.blockedModes[displayKey(id)] ?? [])
+            state["blocked"] = allModes(id).filter { blocked.contains(modeID($0)) }
+                .reduce(into: [String: String]()) { $0[modeID($1)] = modeLabel($1) }
+                .map { ["id": $0.key, "label": $0.value] }
             state["modes"] = uniqueModes(id).map { mode -> [String: Any] in
                 ["id": modeID(mode), "label": modeLabel(mode), "overLimit": !fits(mode, config)]
             }
@@ -501,6 +556,47 @@ func repairDisplays(reason: String, then done: (() -> Void)? = nil) {
     }
 }
 
+// MARK: - Signal neu aufbauen
+
+/// Stellt einen Monitor kurz auf eine andere Hz-Zahl derselben Auflösung und wieder zurück.
+/// Dabei muss der Monitor das Bildsignal komplett neu aufbauen. Das hilft, wenn er nach dem
+/// Zuklappen „kein Signal“ zeigt, obwohl macOS ihn für verbunden hält.
+func rebuildSignal(_ id: CGDirectDisplayID, then done: (() -> Void)? = nil) {
+    guard let current = CGDisplayCopyDisplayMode(id) else { done?(); return }
+    let name = displayName(id)
+    let others = usableModes(id).filter {
+        $0.width == current.width && $0.height == current.height
+            && $0.pixelWidth == current.pixelWidth && $0.pixelHeight == current.pixelHeight
+            && abs($0.refreshRate - current.refreshRate) > 0.5
+    }
+    // Lieber kurz weniger Hz (weniger Daten) als mehr
+    let lower = others.filter { $0.refreshRate < current.refreshRate }.max { $0.refreshRate < $1.refreshRate }
+    let higher = others.filter { $0.refreshRate > current.refreshRate }.min { $0.refreshRate < $1.refreshRate }
+    guard let temporary = lower ?? higher else {
+        log("Signal neu aufbauen: \(name) bietet bei dieser Auflösung keine zweite Hz-Zahl an.")
+        done?()
+        return
+    }
+    let back = modeID(current)
+    log("Signal neu aufbauen: \(name) kurz auf \(hzLabel(temporary.refreshRate)), dann zurück auf \(hzLabel(current.refreshRate)) …")
+    guard setMode(id, temporary, permanently: false) else {
+        log("Signal neu aufbauen: Umschalten bei \(name) fehlgeschlagen.")
+        done?()
+        return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        let original = findMode(id, modeID: back) ?? current
+        if !setMode(id, original) { log("Signal neu aufbauen: Zurückstellen bei \(name) fehlgeschlagen.") }
+        done?()
+    }
+}
+
+/// Mehrere Monitore nacheinander neu aufbauen (nie gleichzeitig).
+func rebuildSignals(_ ids: [CGDirectDisplayID], then done: (() -> Void)? = nil) {
+    guard let first = ids.first else { done?(); return }
+    rebuildSignal(first) { rebuildSignals(Array(ids.dropFirst()), then: done) }
+}
+
 // MARK: - Watchdog
 
 final class Watcher {
@@ -565,7 +661,18 @@ final class Watcher {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
+    /// Hat macOS einen gesperrten Modus eingestellt (z. B. beim Zuklappen), sofort wegschalten.
+    func escapeBlockedModes() {
+        for id in externalDisplays() {
+            guard let current = CGDisplayCopyDisplayMode(id), isBlocked(id, current) else { continue }
+            guard let target = safeMode(for: id, instead: current) else { continue }
+            log("\(displayName(id)) stand auf dem gesperrten Modus \(modeLabel(current)) – zurück auf \(modeLabel(target)).")
+            if !setMode(id, target) { log("Umschalten bei \(displayName(id)) fehlgeschlagen.") }
+        }
+    }
+
     func evaluate(trigger: String) {
+        escapeBlockedModes()
         let ids = Set(externalDisplays())
         let added = ids.subtracting(lastIDs)
         let removed = lastIDs.subtracting(ids)
@@ -649,7 +756,8 @@ final class Watcher {
     /// Einige Sekunden nach dem Zuklappen einmal neu verbinden, damit sich alle Monitore neu abstimmen.
     /// Hilft auch, wenn ein Monitor „kein Signal“ zeigt, für macOS aber noch verbunden ist.
     func scheduleLidResync() {
-        guard config.resyncAfterLidClose else { return }
+        let rebuildKeys = Set(config.signalRebuildDisplays)
+        guard config.resyncAfterLidClose || !rebuildKeys.isEmpty else { return }
         lidResync?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.lidClosed == true else { return }
@@ -657,8 +765,16 @@ final class Watcher {
             // Hat der Watchdog gerade erst repariert, nicht noch einmal.
             guard Date().timeIntervalSince(self.lastRecover) > 15 else { return }
             self.lastRecover = Date()
-            repairDisplays(reason: "Nach dem Zuklappen neu verbinden") { [weak self] in
-                self?.schedule("nach Zuklappen")
+            let rebuild = { [weak self] in
+                let ids = externalsByKey().filter { rebuildKeys.contains($0.key) }.map(\.value)
+                rebuildSignals(ids) { self?.schedule("nach Zuklappen") }
+            }
+            if self.config.resyncAfterLidClose {
+                repairDisplays(reason: "Nach dem Zuklappen neu verbinden") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { rebuild() }
+                }
+            } else {
+                rebuild()
             }
         }
         lidResync = work
@@ -694,6 +810,7 @@ let displayChanged: CGDisplayReconfigurationCallBack = { _, flags, _ in
 // MARK: - Terminal-Befehle
 
 func cmdList(showModes: Bool) {
+    _ = loadConfig()
     let ids = onlineDisplays()
     if ids.isEmpty {
         print("Keine Monitore gefunden.")
@@ -739,6 +856,7 @@ func cmdApply() {
 
 /// dockfix set <Nr> <BreitexHöhe> [Hz] – Breite x Höhe wie in den Systemeinstellungen ("sieht aus wie").
 func cmdSet(_ args: [String]) -> Int32 {
+    _ = loadConfig()
     let ids = onlineDisplays()
     guard args.count >= 2, let index = Int(args[0]), ids.indices.contains(index) else {
         print("Aufruf: dockfix set <Nr> <BreitexHöhe> [Hz]   (Nr aus 'dockfix list')")
