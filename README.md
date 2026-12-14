@@ -34,7 +34,10 @@ Typisches Problem: Mit einem Monitor am Dock läuft alles. Mit zwei Monitoren f�
 4. **Ein Monitor bleibt schwarz?**
    - Bei einer bestimmten Hz-Zahl: **„Bleibt schwarz? Modus sperren“**. DockFix schaltet zurück und nutzt diesen Modus nie wieder.
    - Nach dem Zuklappen: Beim Monitor **„Nach dem Zuklappen Signal neu aufbauen“** ankreuzen.
-   - Zwischendurch: Menüleiste → **„Bildschirme neu verbinden“** oder beim Monitor **„Signal jetzt neu aufbauen“**.
+   - Zwischendurch: Menüleiste → **„Bildschirme neu verbinden“** oder beim Monitor **„Signal jetzt neu aufbauen“**. Der Mac bleibt dabei entsperrt.
+5. **Nur einen Monitor nutzen:** Im Fenster den **An/Aus-Schalter** neben dem Monitor umlegen. Im Menü geht es über **„Eingeschaltet“** im Untermenü des Monitors. Ein abgeschalteter Monitor steht im Menü als **„… – aus“**, ein Klick schaltet ihn wieder ein.
+
+Was DockFix alles macht, erklärt auch der **ⓘ-Button** oben rechts im Fenster.
 
 ---
 
@@ -44,11 +47,13 @@ Typisches Problem: Mit einem Monitor am Dock läuft alles. Mit zwei Monitoren f�
 |---|---|
 | **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt, auf Wunsch auch die Auflösung. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. Für Monitore in einem Profil gilt der Sparmodus nicht. |
 | **Profile** | Merken sich Auflösung und Hz deiner externen Monitore und stellen sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Was du in DockFix änderst, landet automatisch im aktiven Profil. |
-| **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, schaltet DockFix die Bildschirme kurz aus und wieder an. Mac und Dock bauen die Verbindung dabei neu auf. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
+| **Neu verbinden** | Jeder externe Monitor wird kurz auf eine andere Hz-Zahl gestellt und wieder zurück. Er baut das Signal dabei komplett neu auf. Die Bildschirme gehen dafür nicht aus, der Mac bleibt also entsperrt. |
+| **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, verbindet DockFix neu. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
 | **Zuklappen** | Klappst du das MacBook zu, stellt macOS alle Monitore neu ein. DockFix verbindet danach einmal neu (abschaltbar). |
+| **Monitore abschalten** | Schaltet einen externen Monitor ab, ohne Kabel zu ziehen, z. B. wenn du nur einen Bildschirm brauchst. DockFix merkt sich das und schaltet ihn auch nach dem Neu-Einstecken wieder ab, bis du ihn einschaltest. Ein Bildschirm bleibt immer an. Beendest du DockFix, gehen alle abgeschalteten Monitore wieder an. |
 | **Signal neu aufbauen** | Für einzelne Monitore einschaltbar: Nach dem Zuklappen stellt DockFix den Monitor kurz auf eine andere Hz-Zahl und zurück. Das wirkt stärker als Aus- und Einschalten und hilft, wenn ein Monitor „kein Signal“ zeigt, obwohl macOS ihn als verbunden führt. Lässt sich auch jederzeit von Hand auslösen. |
 | **Modi sperren** | Manche Monitore bleiben bei bestimmten Modi schwarz, obwohl macOS sie anbietet (z. B. eine Hz-Zahl über einen HDMI-Adapter). Gesperrte Modi nutzt DockFix nie. Stellt macOS so einen Modus von sich aus ein, etwa beim Zuklappen, schaltet DockFix sofort weg. |
-| **Menüleiste** | Zeigt den Status, bei einem Aussetzer ein ⚠︎. Pro Monitor gibt es ein Untermenü mit Hz-Auswahl, Neuaufbau und Sperren, dazu Profile, „Bildschirme neu verbinden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
+| **Menüleiste** | Zeigt den Status, bei einem Aussetzer ein ⚠︎. Pro Monitor gibt es ein Untermenü mit Hz-Auswahl, Neuaufbau, Sperren und An/Aus, dazu Profile, „Bildschirme neu verbinden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
 | **Protokoll** | Ein- und Ausstecken, Zu- und Aufklappen, Aufwachen und jeden Aussetzer notiert DockFix mit Uhrzeit in `~/Library/Logs/DockFix.log`. So lässt sich nachvollziehen, wann ein Monitor ausfällt. |
 
 ### Tipps bei Problemen
@@ -75,6 +80,8 @@ Alles lässt sich im Statusfenster ändern. Gespeichert wird in `~/.config/dockf
 | `lidResyncDelaySeconds` | `4` | so lange nach dem Zuklappen warten |
 | `blockedModes` | `{}` | gesperrte Modi je Monitor |
 | `signalRebuildDisplays` | `[]` | Monitore, deren Signal nach dem Zuklappen neu aufgebaut wird |
+| `disabledDisplays` | `[]` | abgeschaltete Monitore |
+| `allowDisplaySleep` | `false` | als letzten Ausweg die Bildschirme aus- und wieder einschalten; sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt |
 
 Profile stehen in `~/.config/dockfix/profiles.json`. Monitore erkennt DockFix an Hersteller-, Modell- und Seriennummer, auch nach einem Kabelwechsel. Passen mehrere Profile, gilt das zuletzt gewählte. Änderungen in den Systemeinstellungen übernimmt DockFix nicht ins Profil. Ändere Auflösung und Hz deshalb am besten direkt in DockFix.
 
@@ -110,7 +117,8 @@ dockfix list                 # Monitore, aktuelle Modi, Profile
 dockfix list --modes         # alle verfügbaren Modi
 dockfix apply                # Profil bzw. Sparmodus sofort anwenden
 dockfix set 1 2560x1440 60   # Monitor Nr. 1 gezielt einstellen
-dockfix repair               # Bildschirme aus und wieder an
+dockfix repair               # Signal aller Monitore neu aufbauen (Mac bleibt entsperrt)
+dockfix repair --sleep       # Bildschirme aus und wieder an (sperrt ggf. den Mac)
 ```
 
 ### Neue Version veröffentlichen
@@ -148,6 +156,7 @@ DockFix/
 ```
 
 - **Monitore:** CoreGraphics (`CGDisplayRegisterReconfigurationCallback`, `CGDisplayCopyAllDisplayModes`, `CGConfigureDisplayWithDisplayMode`)
-- **Neu verbinden:** `pmset displaysleepnow`, danach `caffeinate -u`; Signal-Neuaufbau über einen kurzen Moduswechsel
+- **Neu verbinden:** Signal-Neuaufbau über einen kurzen Moduswechsel; als letzter Ausweg (abschaltbar) `pmset displaysleepnow`, danach `caffeinate -u`
+- **Abschalten:** `CGSConfigureDisplayEnabled` (nicht dokumentierte CoreGraphics-Funktion, wird zur Laufzeit gesucht), gilt bis zur Abmeldung
 - **Zuklappen:** `AppleClamshellState` aus `IOPMrootDomain`
 - **Autostart:** `SMAppService.mainApp` (Anmeldeobjekt, ab macOS 13)

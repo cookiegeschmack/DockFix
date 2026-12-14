@@ -29,10 +29,10 @@
     $('dropout-banner').hidden = !s.inDropout;
 
     // Tabelle nur neu aufbauen, wenn sich etwas geändert hat – sonst klappt eine offene Auswahl zu.
-    const displaysSig = JSON.stringify(s.displays || []);
+    const displaysSig = JSON.stringify([s.displays || [], s.switchedOff || []]);
     if (displaysSig !== lastDisplays) {
       lastDisplays = displaysSig;
-      renderDisplays(s.displays || []);
+      renderDisplays(s.displays || [], s.switchedOff || [], s.canSwitch !== false);
     }
     const over = (s.displays || []).some(d => !d.builtin && (d.modes || []).some(m => m.id === d.mode && m.overLimit));
     $('mode-hint').textContent = over && !s.activeProfile
@@ -56,6 +56,7 @@
     setSelect('minExternalDisplays', c.minExternalDisplays || 2);
     form.elements.autoRecover.checked = !!c.autoRecover;
     form.elements.resyncAfterLidClose.checked = c.resyncAfterLidClose !== false;
+    form.elements.allowDisplaySleep.checked = !!c.allowDisplaySleep;
     $('login-item').checked = s.loginItem === 'enabled';
     $('login-hint').textContent = s.loginItem === 'requiresApproval'
       ? '– bitte unter Systemeinstellungen → Allgemein → Anmeldeobjekte erlauben' : '';
@@ -70,7 +71,14 @@
     rendering = false;
   }
 
-  function renderDisplays(displays) {
+  /** An/Aus-Schalter für einen externen Monitor. */
+  function powerSwitch(d, on) {
+    return `<label class="switch" title="${on ? 'Monitor abschalten' : 'Monitor einschalten'}">
+      <input type="checkbox" data-power="${esc(d.key)}"${on ? ' checked' : ''} aria-label="${esc(d.name)} an/aus">
+      <span class="slider"></span></label>`;
+  }
+
+  function renderDisplays(displays, switchedOff, canSwitch) {
     const rows = displays.map(d => {
       let setting = esc(d.label);
       if (!d.builtin && d.modes && d.modes.length) {
@@ -88,11 +96,15 @@
           </div>`;
       }
       return `<tr class="${d.builtin ? 'muted' : ''}">
-        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}</td>
+        <td><div class="name-cell">${!d.builtin && canSwitch ? powerSwitch(d, true) : ''}<span>${esc(d.name)}</span>${d.builtin ? '<span class="tag">intern</span>' : ''}</div></td>
         <td>${setting}</td>
         <td class="num">${fmt(d.gbps)} Gbit/s</td>
       </tr>`;
-    }).join('');
+    }).join('') + switchedOff.map(d => `<tr class="off">
+        <td><div class="name-cell">${powerSwitch(d, false)}<span>${esc(d.name)}</span></div></td>
+        <td class="hint-cell">Abgeschaltet – mit dem Schalter wieder einschalten</td>
+        <td class="num">–</td>
+      </tr>`).join('');
     $('display-rows').innerHTML = rows || '<tr class="muted"><td colspan="3">Keine Monitore gefunden.</td></tr>';
   }
 
@@ -120,6 +132,12 @@
   $('display-rows').addEventListener('change', e => {
     const sel = e.target.closest('.mode-select');
     if (sel) send('setMode', { key: sel.dataset.key, mode: sel.value });
+    const power = e.target.closest('[data-power]');
+    if (power) {
+      // Neu zeichnen, sobald die App antwortet – auch wenn sie das Abschalten ablehnt (letzter Bildschirm).
+      lastDisplays = '';
+      send(power.checked ? 'switchOn' : 'switchOff', { key: power.dataset.power });
+    }
     const box = e.target.closest('[data-rebuild-key]');
     if (box) send('setRebuild', { key: box.dataset.rebuildKey, enabled: box.checked });
   });
@@ -172,7 +190,8 @@
       maxResolution: form.elements.maxResolution.value,
       minExternalDisplays: Number(form.elements.minExternalDisplays.value),
       autoRecover: form.elements.autoRecover.checked,
-      resyncAfterLidClose: form.elements.resyncAfterLidClose.checked
+      resyncAfterLidClose: form.elements.resyncAfterLidClose.checked,
+      allowDisplaySleep: form.elements.allowDisplaySleep.checked
     });
   });
 
@@ -181,7 +200,16 @@
     if (btn) send(btn.dataset.action);
   });
 
-  global.DockFixUI = { render };
+  // Info: „Was macht DockFix?“
+  const info = $('info');
+  function showInfo() { info.hidden = false; }
+  function hideInfo() { info.hidden = true; }
+  $('info-open').addEventListener('click', showInfo);
+  info.addEventListener('click', e => { if (e.target.closest('[data-info-close]')) hideInfo(); });
+  $('info-whatsnew').addEventListener('click', () => { hideInfo(); WhatsNew.show(true); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !info.hidden) hideInfo(); });
+
+  global.DockFixUI = { render, showInfo };
 
   // ---------- UpdateFeature ----------
   WhatsNew.init({ appName: 'DockFix', icon: 'img/icon-128.png', changelog: global.APP_CHANGELOG, storageKey: 'dockfix_whatsnew_seen' });
@@ -193,7 +221,7 @@
     statusTarget: '#update-status',
     storagePrefix: 'dockfix',
     lang: () => 'de',
-    isModalOpen: () => WhatsNew.isOpen()
+    isModalOpen: () => WhatsNew.isOpen() || !$('info').hidden
   });
 
   // Die App läuft meist ohne sichtbares Fenster. Ergebnisse der Update-Suche deshalb auch an die
