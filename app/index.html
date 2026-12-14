@@ -14,6 +14,7 @@
     <img src="img/icon-128.png" alt="" class="app-icon" width="22" height="22">
     <strong>DockFix</strong>
     <span id="status-line" class="status-line">…</span>
+    <button class="info-btn" type="button" id="info-open" title="Was macht DockFix?" aria-label="Was macht DockFix?">i</button>
   </header>
 
   <main>
@@ -96,6 +97,35 @@
       <p class="hint" id="update-status"></p>
     </section>
   </main>
+
+  <!-- Info: Was DockFix macht, in einfachen Worten. Bei neuen Funktionen hier ergänzen. -->
+  <div id="info" class="uf-modal" hidden>
+    <div class="uf-backdrop" data-info-close></div>
+    <div class="uf-card info-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
+      <div class="uf-head">
+        <h2 id="info-title">Was macht DockFix?</h2>
+        <button class="uf-x" type="button" data-info-close aria-label="Schließen">✕</button>
+      </div>
+      <div class="uf-body">
+        <p class="info-lead">DockFix passt im Hintergrund auf deine Monitore am Dock auf, damit sie nicht ausgehen oder schwarz bleiben.</p>
+        <ul class="info-list">
+          <li><span>🔌</span><div><strong>Neu verbinden</strong>Fällt ein Monitor aus, baut DockFix sein Bild neu auf. Der Mac bleibt dabei entsperrt.</div></li>
+          <li><span>💻</span><div><strong>Zuklappen</strong>Beim Zuklappen stellt macOS alle Monitore um. DockFix verbindet danach einmal neu.</div></li>
+          <li><span>💾</span><div><strong>Profile</strong>DockFix merkt sich Auflösung und Hz deiner Monitore und stellt sie automatisch wieder her.</div></li>
+          <li><span>🐢</span><div><strong>Sparmodus</strong>Bei zwei Monitoren begrenzt DockFix die Hz-Zahl, damit das Dock nicht überlastet ist.</div></li>
+          <li><span>🚫</span><div><strong>Modi sperren</strong>Bleibt ein Monitor bei einer Hz-Zahl schwarz, sperrst du sie. DockFix nutzt sie nie wieder.</div></li>
+          <li><span>🖥️</span><div><strong>Monitore abschalten</strong>Brauchst du nur einen Bildschirm, schaltest du die anderen ab und später wieder ein.</div></li>
+          <li><span>📝</span><div><strong>Protokoll</strong>DockFix schreibt auf, wann ein Monitor ausfällt. So lässt sich der Fehler finden.</div></li>
+        </ul>
+        <p class="hint info-note">Kabel oder Dock kann DockFix nicht reparieren. Am stabilsten laufen Monitore direkt über DisplayPort statt über HDMI-Adapter.</p>
+      </div>
+      <div class="uf-foot">
+        <button type="button" class="uf-btn uf-ghost" id="info-whatsnew">Was ist neu?</button>
+        <span class="uf-spacer"></span>
+        <button type="button" class="uf-btn uf-primary" data-info-close>Alles klar</button>
+      </div>
+    </div>
+  </div>
 
   <script src="js/changelog.js"></script>
   <script src="uf/updatefeature.js"></script>

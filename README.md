@@ -35,7 +35,9 @@ Typisches Problem: Mit einem Monitor am Dock läuft alles. Mit zwei Monitoren f�
    - Bei einer bestimmten Hz-Zahl: **„Bleibt schwarz? Modus sperren“**. DockFix schaltet zurück und nutzt diesen Modus nie wieder.
    - Nach dem Zuklappen: Beim Monitor **„Nach dem Zuklappen Signal neu aufbauen“** ankreuzen.
    - Zwischendurch: Menüleiste → **„Bildschirme neu verbinden“** oder beim Monitor **„Signal jetzt neu aufbauen“**. Der Mac bleibt dabei entsperrt.
-5. **Nur einen Monitor nutzen:** Im Menü des Monitors **„Monitor abschalten“** wählen oder im Fenster auf **„abschalten“** klicken. Wieder an geht er über **„… einschalten“** im Menü bzw. **„Einschalten“** im Fenster.
+5. **Nur einen Monitor nutzen:** Im Fenster den **An/Aus-Schalter** neben dem Monitor umlegen. Im Menü geht es über **„Eingeschaltet“** im Untermenü des Monitors. Ein abgeschalteter Monitor steht im Menü als **„… – aus“**, ein Klick schaltet ihn wieder ein.
+
+Was DockFix alles macht, erklärt auch der **ⓘ-Button** oben rechts im Fenster.
 
 ---
 
@@ -51,7 +53,7 @@ Typisches Problem: Mit einem Monitor am Dock läuft alles. Mit zwei Monitoren f�
 | **Monitore abschalten** | Schaltet einen externen Monitor ab, ohne Kabel zu ziehen, z. B. wenn du nur einen Bildschirm brauchst. DockFix merkt sich das und schaltet ihn auch nach dem Neu-Einstecken wieder ab, bis du ihn einschaltest. Ein Bildschirm bleibt immer an. Beendest du DockFix, gehen alle abgeschalteten Monitore wieder an. |
 | **Signal neu aufbauen** | Für einzelne Monitore einschaltbar: Nach dem Zuklappen stellt DockFix den Monitor kurz auf eine andere Hz-Zahl und zurück. Das wirkt stärker als Aus- und Einschalten und hilft, wenn ein Monitor „kein Signal“ zeigt, obwohl macOS ihn als verbunden führt. Lässt sich auch jederzeit von Hand auslösen. |
 | **Modi sperren** | Manche Monitore bleiben bei bestimmten Modi schwarz, obwohl macOS sie anbietet (z. B. eine Hz-Zahl über einen HDMI-Adapter). Gesperrte Modi nutzt DockFix nie. Stellt macOS so einen Modus von sich aus ein, etwa beim Zuklappen, schaltet DockFix sofort weg. |
-| **Menüleiste** | Zeigt den Status, bei einem Aussetzer ein ⚠︎. Pro Monitor gibt es ein Untermenü mit Hz-Auswahl, Neuaufbau, Sperren und Abschalten, dazu Profile, „Bildschirme neu verbinden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
+| **Menüleiste** | Zeigt den Status, bei einem Aussetzer ein ⚠︎. Pro Monitor gibt es ein Untermenü mit Hz-Auswahl, Neuaufbau, Sperren und An/Aus, dazu Profile, „Bildschirme neu verbinden“, „Protokoll öffnen“ und „Beim Anmelden starten“. |
 | **Protokoll** | Ein- und Ausstecken, Zu- und Aufklappen, Aufwachen und jeden Aussetzer notiert DockFix mit Uhrzeit in `~/Library/Logs/DockFix.log`. So lässt sich nachvollziehen, wann ein Monitor ausfällt. |
 
 ### Tipps bei Problemen

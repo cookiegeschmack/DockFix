@@ -12,7 +12,8 @@ window.APP_CHANGELOG = [
     title: 'Monitore abschalten & Neu verbinden ohne Sperren',
     items: [
       '🔓 „Neu verbinden“ sperrt den Mac nicht mehr: DockFix baut das Signal jedes Monitors über einen kurzen Moduswechsel neu auf, statt die Bildschirme auszuschalten. Das gilt auch für den Watchdog und das Neu-Verbinden nach dem Zuklappen.',
-      '🖥️ Monitore abschalten: Brauchst du nur einen Bildschirm, schaltest du die anderen im Menü oder im Fenster ab – und mit einem Klick wieder ein. DockFix merkt sich das, auch nach dem Neu-Einstecken.',
+      '🖥️ Monitore abschalten: Brauchst du nur einen Bildschirm, schaltest du die anderen mit dem An/Aus-Schalter im Fenster (oder im Menü) ab und später wieder ein. DockFix merkt sich das, auch nach dem Neu-Einstecken.',
+      'ℹ️ Neuer Info-Button oben rechts: „Was macht DockFix?“ erklärt in wenigen Sätzen, was die App alles für dich tut.',
       '⚙️ Wer das alte Verhalten will, kann „Als letzten Ausweg Bildschirme ausschalten“ einschalten.'
     ]
   },

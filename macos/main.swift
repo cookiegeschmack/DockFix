@@ -88,6 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    /// Fenster öffnen und die Erklärung „Was macht DockFix?“ zeigen.
+    @objc func showInfo() {
+        showWindow()
+        webView.evaluateJavaScript("window.DockFixUI && DockFixUI.showInfo()")
+    }
+
     @objc func showWindow() {
         NSApp.setActivationPolicy(.regular)  // solange das Fenster offen ist: im Dock und per ⌘-Tab erreichbar
         window.makeKeyAndOrderFront(nil)
@@ -139,10 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(item("Bildschirme neu verbinden", #selector(repairNow), "r"))
         menu.addItem(item("Profil & Sparmodus jetzt anwenden", #selector(applyNow), ""))
         menu.addItem(item("Protokoll öffnen", #selector(openLog), "l"))
+        menu.addItem(item("Was macht DockFix?", #selector(showInfo), ""))
         menu.addItem(.separator())
         addMonitorMenus(to: menu)
         for (key, entry) in switchedOff.sorted(by: { $0.value.name < $1.value.name }) {
-            let on = NSMenuItem(title: "\(entry.name) einschalten", action: #selector(menuSwitchOn(_:)), keyEquivalent: "")
+            let on = NSMenuItem(title: "\(entry.name) – aus (klicken zum Einschalten)", action: #selector(menuSwitchOn(_:)), keyEquivalent: "")
             on.target = self
             on.representedObject = key
             menu.addItem(on)
@@ -238,11 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             auto.state = watcher.config.signalRebuildDisplays.contains(displayKey(id)) ? .on : .off
             sub.addItem(auto)
             sub.addItem(.separator())
-            let off = NSMenuItem(title: "Monitor abschalten", action: #selector(menuSwitchOff(_:)), keyEquivalent: "")
-            off.target = self
-            off.representedObject = displayKey(id)
-            off.isEnabled = canSwitchDisplays
-            sub.addItem(off)
+            // An/Aus wie ein Schalter: Haken = eingeschaltet, Klick schaltet ab.
+            let power = NSMenuItem(title: "Eingeschaltet", action: canSwitchDisplays ? #selector(menuSwitchOff(_:)) : nil, keyEquivalent: "")
+            power.target = self
+            power.representedObject = displayKey(id)
+            power.state = .on
+            sub.addItem(power)
             sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
             entry.submenu = sub
             menu.addItem(entry)

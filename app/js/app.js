@@ -71,6 +71,13 @@
     rendering = false;
   }
 
+  /** An/Aus-Schalter für einen externen Monitor. */
+  function powerSwitch(d, on) {
+    return `<label class="switch" title="${on ? 'Monitor abschalten' : 'Monitor einschalten'}">
+      <input type="checkbox" data-power="${esc(d.key)}"${on ? ' checked' : ''} aria-label="${esc(d.name)} an/aus">
+      <span class="slider"></span></label>`;
+  }
+
   function renderDisplays(displays, switchedOff, canSwitch) {
     const rows = displays.map(d => {
       let setting = esc(d.label);
@@ -89,14 +96,13 @@
           </div>`;
       }
       return `<tr class="${d.builtin ? 'muted' : ''}">
-        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}${!d.builtin && canSwitch
-          ? `<div><button class="link" type="button" data-switch-off="${esc(d.key)}" title="Monitor abschalten, z. B. wenn du nur einen brauchst">abschalten</button></div>` : ''}</td>
+        <td><div class="name-cell">${!d.builtin && canSwitch ? powerSwitch(d, true) : ''}<span>${esc(d.name)}</span>${d.builtin ? '<span class="tag">intern</span>' : ''}</div></td>
         <td>${setting}</td>
         <td class="num">${fmt(d.gbps)} Gbit/s</td>
       </tr>`;
-    }).join('') + switchedOff.map(d => `<tr class="muted">
-        <td>${esc(d.name)}<span class="tag">aus</span></td>
-        <td>abgeschaltet <button class="btn" type="button" data-switch-on="${esc(d.key)}">Einschalten</button></td>
+    }).join('') + switchedOff.map(d => `<tr class="off">
+        <td><div class="name-cell">${powerSwitch(d, false)}<span>${esc(d.name)}</span></div></td>
+        <td class="hint-cell">Abgeschaltet – mit dem Schalter wieder einschalten</td>
         <td class="num">–</td>
       </tr>`).join('');
     $('display-rows').innerHTML = rows || '<tr class="muted"><td colspan="3">Keine Monitore gefunden.</td></tr>';
@@ -126,16 +132,18 @@
   $('display-rows').addEventListener('change', e => {
     const sel = e.target.closest('.mode-select');
     if (sel) send('setMode', { key: sel.dataset.key, mode: sel.value });
+    const power = e.target.closest('[data-power]');
+    if (power) {
+      // Neu zeichnen, sobald die App antwortet – auch wenn sie das Abschalten ablehnt (letzter Bildschirm).
+      lastDisplays = '';
+      send(power.checked ? 'switchOn' : 'switchOff', { key: power.dataset.power });
+    }
     const box = e.target.closest('[data-rebuild-key]');
     if (box) send('setRebuild', { key: box.dataset.rebuildKey, enabled: box.checked });
   });
   $('display-rows').addEventListener('click', e => {
     const btn = e.target.closest('[data-rebuild-now]');
     if (btn) send('rebuildNow', { key: btn.dataset.rebuildNow });
-    const off = e.target.closest('[data-switch-off]');
-    if (off) send('switchOff', { key: off.dataset.switchOff });
-    const on = e.target.closest('[data-switch-on]');
-    if (on) send('switchOn', { key: on.dataset.switchOn });
     const block = e.target.closest('[data-block]');
     if (block) send('blockMode', { key: block.dataset.block });
     const unblock = e.target.closest('[data-unblock]');
@@ -192,7 +200,16 @@
     if (btn) send(btn.dataset.action);
   });
 
-  global.DockFixUI = { render };
+  // Info: „Was macht DockFix?“
+  const info = $('info');
+  function showInfo() { info.hidden = false; }
+  function hideInfo() { info.hidden = true; }
+  $('info-open').addEventListener('click', showInfo);
+  info.addEventListener('click', e => { if (e.target.closest('[data-info-close]')) hideInfo(); });
+  $('info-whatsnew').addEventListener('click', () => { hideInfo(); WhatsNew.show(true); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !info.hidden) hideInfo(); });
+
+  global.DockFixUI = { render, showInfo };
 
   // ---------- UpdateFeature ----------
   WhatsNew.init({ appName: 'DockFix', icon: 'img/icon-128.png', changelog: global.APP_CHANGELOG, storageKey: 'dockfix_whatsnew_seen' });
@@ -204,7 +221,7 @@
     statusTarget: '#update-status',
     storagePrefix: 'dockfix',
     lang: () => 'de',
-    isModalOpen: () => WhatsNew.isOpen()
+    isModalOpen: () => WhatsNew.isOpen() || !$('info').hidden
   });
 
   // Die App läuft meist ohne sichtbares Fenster. Ergebnisse der Update-Suche deshalb auch an die

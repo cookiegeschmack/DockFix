@@ -4,3 +4,4 @@
 .build/
 .dmg_temp/
 .*_rw.dmg
+.claude/
