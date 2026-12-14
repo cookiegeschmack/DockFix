@@ -25,7 +25,7 @@
       <div class="card-head">
         <h2>Monitore</h2>
         <div class="actions">
-          <button class="btn" data-action="repair" title="Bildschirme kurz aus- und wieder einschalten">Neu verbinden</button>
+          <button class="btn" data-action="repair" title="Signal aller externen Monitore neu aufbauen – der Mac bleibt entsperrt">Neu verbinden</button>
           <button class="btn" data-action="apply" title="Profil bzw. Sparmodus sofort anwenden">Jetzt anwenden</button>
         </div>
       </div>
@@ -77,7 +77,8 @@
           </select>
         </label>
         <label class="check"><input type="checkbox" name="autoRecover"> Bei Aussetzern automatisch neu verbinden</label>
-        <label class="check"><input type="checkbox" name="resyncAfterLidClose"> Nach dem Zuklappen automatisch neu verbinden <span class="hint">– Bildschirme gehen kurz aus und wieder an</span></label>
+        <label class="check"><input type="checkbox" name="resyncAfterLidClose"> Nach dem Zuklappen automatisch neu verbinden <span class="hint">– Monitore flackern kurz, der Mac bleibt entsperrt</span></label>
+        <label class="check"><input type="checkbox" name="allowDisplaySleep"> Als letzten Ausweg Bildschirme ausschalten <span class="hint">– sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt</span></label>
         <label class="check"><input type="checkbox" id="login-item"> Beim Anmelden starten <span id="login-hint" class="hint"></span></label>
       </form>
     </section>

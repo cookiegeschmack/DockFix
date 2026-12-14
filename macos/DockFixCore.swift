@@ -4,8 +4,8 @@
 //      Bildwiederholrate und optional die Auflösung begrenzt. Das senkt die
 //      Datenmenge, die durch das Dock muss.
 //   2. Watchdog: Fällt einer von mehreren Monitoren weg, während das Dock noch
-//      verbunden ist, werden die Monitore kurz schlafen gelegt und wieder geweckt.
-//      Dabei handeln Mac und Dock die Verbindung neu aus.
+//      verbunden ist, baut DockFix das Signal jedes Monitors über einen kurzen
+//      Moduswechsel neu auf. Die Bildschirme gehen dabei nicht aus, der Mac bleibt entsperrt.
 //   3. Protokoll: Alle Ereignisse landen in ~/Library/Logs/DockFix.log.
 //
 // Wird sowohl von der Menüleisten-App (main.swift) als auch von den Terminal-Befehlen genutzt.
@@ -57,7 +57,7 @@ struct Config: Codable {
     var maxResolution: String? = ""
     /// Sparmodus erst ab so vielen externen Monitoren.
     var minExternalDisplays: Int = 2
-    /// Monitore bei einem Aussetzer automatisch schlafen legen und wieder wecken.
+    /// Bei einem Aussetzer automatisch neu verbinden (Signal neu aufbauen, Mac bleibt entsperrt).
     var autoRecover: Bool = true
     /// Mindestabstand zwischen zwei Reparaturversuchen in Sekunden.
     var recoverCooldownSeconds: Double = 45
@@ -70,6 +70,11 @@ struct Config: Codable {
     /// Monitore (Kennungen), deren Signal nach dem Zuklappen komplett neu aufgebaut wird
     /// (kurz andere Hz-Zahl, dann zurück).
     var signalRebuildDisplays: [String] = []
+    /// Als letzten Ausweg die Bildschirme kurz ausschalten. Das sperrt den Mac, wenn macOS nach dem
+    /// Ausschalten des Bildschirms ein Passwort verlangt – deshalb standardmäßig aus.
+    var allowDisplaySleep: Bool = false
+    /// Abgeschaltete Monitore (Kennungen). DockFix schaltet sie auch nach dem Neu-Einstecken wieder ab.
+    var disabledDisplays: [String] = []
     /// Gesperrte Modi je Monitor (Kennung → Modus-Kennungen): Modi, bei denen der Monitor schwarz bleibt.
     var blockedModes: [String: [String]] = [:]
 
@@ -87,6 +92,8 @@ struct Config: Codable {
         resyncAfterLidClose = try c.decodeIfPresent(Bool.self, forKey: .resyncAfterLidClose) ?? d.resyncAfterLidClose
         lidResyncDelaySeconds = try c.decodeIfPresent(Double.self, forKey: .lidResyncDelaySeconds) ?? d.lidResyncDelaySeconds
         signalRebuildDisplays = try c.decodeIfPresent([String].self, forKey: .signalRebuildDisplays) ?? []
+        allowDisplaySleep = try c.decodeIfPresent(Bool.self, forKey: .allowDisplaySleep) ?? d.allowDisplaySleep
+        disabledDisplays = try c.decodeIfPresent([String].self, forKey: .disabledDisplays) ?? []
         blockedModes = try c.decodeIfPresent([String: [String]].self, forKey: .blockedModes) ?? [:]
     }
 
@@ -103,6 +110,8 @@ struct Config: Codable {
             + "Auto-Reparatur \(autoRecover ? "an" : "aus"), "
             + "neu verbinden nach Zuklappen \(resyncAfterLidClose ? "an" : "aus")"
             + (signalRebuildDisplays.isEmpty ? "" : ", Signal-Neuaufbau für \(signalRebuildDisplays.count) Monitor(e)")
+            + (allowDisplaySleep ? ", Bildschirme ausschalten als letzter Ausweg" : "")
+            + (disabledDisplays.isEmpty ? "" : ", \(disabledDisplays.count) Monitor(e) abgeschaltet")
     }
 }
 
@@ -513,7 +522,8 @@ func applyProfileEntry(_ entry: ProfileDisplay, to id: CGDirectDisplayID, profil
 func applyProfileAndLimits(_ config: Config) -> (profile: Profile?, changed: Int) {
     let externals = externalDisplays()
     let byKey = externalsByKey()
-    let profile = chooseProfile(loadProfiles(), connected: Set(byKey.keys))
+    // Abgeschaltete Monitore zählen fürs Profil mit, sonst passt es nicht mehr.
+    let profile = chooseProfile(loadProfiles(), connected: Set(byKey.keys).union(switchedOff.keys))
     var covered = Set<CGDirectDisplayID>()
     var changed = 0
     if let profile {
@@ -529,7 +539,7 @@ func applyProfileAndLimits(_ config: Config) -> (profile: Profile?, changed: Int
     return (profile, changed)
 }
 
-// MARK: - Reparatur (Monitore schlafen legen und wecken)
+// MARK: - Reparatur
 
 func runTool(_ path: String, _ args: [String], wait: Bool) {
     let p = Process()
@@ -546,14 +556,90 @@ func runTool(_ path: String, _ args: [String], wait: Bool) {
 func displaysSleep() { runTool("/usr/bin/pmset", ["displaysleepnow"], wait: true) }
 func displaysWake() { runTool("/usr/bin/caffeinate", ["-u", "-t", "2"], wait: false) }
 
-/// Bildschirme aus und nach 3 s wieder an, ohne den Hauptthread zu blockieren.
+/// Alle externen Monitore neu verbinden, ohne die Bildschirme auszuschalten: Jeder Monitor baut
+/// sein Signal über einen kurzen Moduswechsel neu auf. Der Mac bleibt dabei entsperrt.
+func reconnectDisplays(reason: String, then done: (() -> Void)? = nil) {
+    let ids = externalDisplays()
+    log("\(reason): Signal von \(ids.count) externen Monitor(en) neu aufbauen …")
+    rebuildSignals(ids, then: done)
+}
+
+/// Bildschirme aus und nach 3 s wieder an (letzter Ausweg). Achtung: Verlangt macOS nach dem
+/// Ausschalten des Bildschirms ein Passwort, ist der Mac danach gesperrt.
 func repairDisplays(reason: String, then done: (() -> Void)? = nil) {
-    log("\(reason): Bildschirme aus und wieder an …")
+    log("\(reason): Bildschirme aus und wieder an (Mac wird ggf. gesperrt) …")
     displaysSleep()
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
         displaysWake()
         done?()
     }
+}
+
+// MARK: - Monitore ab- und anschalten
+
+/// Ein von DockFix abgeschalteter Monitor. macOS führt ihn dann nicht mehr als verbunden,
+/// deshalb merkt sich DockFix Nummer und Name, um ihn wieder einzuschalten.
+struct SwitchedOffDisplay {
+    var id: CGDirectDisplayID
+    var name: String
+}
+
+/// Gerade abgeschaltete Monitore (Kennung → Monitor), nur für diese Sitzung.
+var switchedOff: [String: SwitchedOffDisplay] = [:]
+
+private typealias ConfigureEnabledFn = @convention(c) (CGDisplayConfigRef?, CGDirectDisplayID, Bool) -> CGError
+
+/// macOS hat dafür keine öffentliche Schnittstelle. Die Funktion stammt aus CoreGraphics
+/// (dieselbe, die auch andere Monitor-Tools nutzen) und wird zur Laufzeit gesucht.
+private let configureDisplayEnabled: ConfigureEnabledFn? = {
+    let sym = dlsym(dlopen(nil, RTLD_NOW), "CGSConfigureDisplayEnabled")
+        ?? dlsym(dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW), "SLSConfigureDisplayEnabled")
+    return sym.map { unsafeBitCast($0, to: ConfigureEnabledFn.self) }
+}()
+
+var canSwitchDisplays: Bool { configureDisplayEnabled != nil }
+
+/// Schaltet einen Monitor für diese Sitzung ab oder an. Gibt true zurück, wenn macOS es angenommen hat.
+func setDisplayEnabled(_ id: CGDirectDisplayID, _ on: Bool) -> Bool {
+    guard let fn = configureDisplayEnabled else { return false }
+    var cfg: CGDisplayConfigRef?
+    guard CGBeginDisplayConfiguration(&cfg) == .success else { return false }
+    guard fn(cfg, id, on) == .success else { CGCancelDisplayConfiguration(cfg); return false }
+    return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
+}
+
+/// Monitor abschalten. Mindestens ein anderer Bildschirm muss an bleiben.
+@discardableResult
+func switchOffDisplay(_ id: CGDirectDisplayID) -> Bool {
+    let name = displayName(id)
+    guard canSwitchDisplays else { log("Abschalten wird von diesem macOS nicht unterstützt."); return false }
+    guard onlineDisplays().filter({ $0 != id }).contains(where: { CGDisplayIsActive($0) != 0 }) else {
+        log("\(name) bleibt an: Es wäre sonst kein Bildschirm mehr aktiv.")
+        return false
+    }
+    let key = displayKey(id)
+    guard setDisplayEnabled(id, false) else { log("Abschalten von \(name) fehlgeschlagen."); return false }
+    switchedOff[key] = SwitchedOffDisplay(id: id, name: name)
+    log("\(name) abgeschaltet.")
+    return true
+}
+
+/// Abgeschalteten Monitor wieder einschalten.
+@discardableResult
+func switchOnDisplay(key: String) -> Bool {
+    guard let entry = switchedOff[key] else { return false }
+    switchedOff[key] = nil
+    if setDisplayEnabled(entry.id, true) {
+        log("\(entry.name) wieder eingeschaltet.")
+        return true
+    }
+    log("\(entry.name) ließ sich nicht einschalten – Monitor bzw. Dock einmal neu einstecken.")
+    return false
+}
+
+/// Alle von DockFix abgeschalteten Monitore wieder einschalten (z. B. beim Beenden).
+func switchOnAllDisplays() {
+    for key in Array(switchedOff.keys) { switchOnDisplay(key: key) }
 }
 
 // MARK: - Signal neu aufbauen
@@ -572,13 +658,21 @@ func rebuildSignal(_ id: CGDirectDisplayID, then done: (() -> Void)? = nil) {
     // Lieber kurz weniger Hz (weniger Daten) als mehr
     let lower = others.filter { $0.refreshRate < current.refreshRate }.max { $0.refreshRate < $1.refreshRate }
     let higher = others.filter { $0.refreshRate > current.refreshRate }.min { $0.refreshRate < $1.refreshRate }
-    guard let temporary = lower ?? higher else {
-        log("Signal neu aufbauen: \(name) bietet bei dieser Auflösung keine zweite Hz-Zahl an.")
+    // Keine zweite Hz-Zahl: kurz auf die nächstkleinere Auflösung mit ähnlicher Hz-Zahl ausweichen.
+    let smaller = usableModes(id).filter {
+        $0.pixelWidth * $0.pixelHeight < current.pixelWidth * current.pixelHeight
+            && $0.refreshRate <= current.refreshRate + 0.5
+    }.max {
+        ($0.pixelWidth * $0.pixelHeight, $0.refreshRate) < ($1.pixelWidth * $1.pixelHeight, $1.refreshRate)
+    }
+    guard let temporary = lower ?? higher ?? smaller else {
+        log("Signal neu aufbauen: \(name) bietet keinen zweiten passenden Modus an.")
         done?()
         return
     }
     let back = modeID(current)
-    log("Signal neu aufbauen: \(name) kurz auf \(hzLabel(temporary.refreshRate)), dann zurück auf \(hzLabel(current.refreshRate)) …")
+    let what = temporary === smaller ? modeLabel(temporary) : hzLabel(temporary.refreshRate)
+    log("Signal neu aufbauen: \(name) kurz auf \(what), dann zurück auf \(modeLabel(current)) …")
     guard setMode(id, temporary, permanently: false) else {
         log("Signal neu aufbauen: Umschalten bei \(name) fehlgeschlagen.")
         done?()
@@ -671,16 +765,32 @@ final class Watcher {
         }
     }
 
+    /// Neu aufgetauchte Monitore, die abgeschaltet sein sollen (z. B. nach dem Neu-Einstecken oder beim Start),
+    /// wieder abschalten. Gibt true zurück, wenn einer abgeschaltet wurde.
+    func enforceSwitchedOff(among ids: Set<CGDirectDisplayID>) -> Bool {
+        var any = false
+        for id in ids where config.disabledDisplays.contains(displayKey(id)) {
+            log("\(displayName(id)) ist als abgeschaltet gespeichert.")
+            if switchOffDisplay(id) { any = true }
+        }
+        return any
+    }
+
     func evaluate(trigger: String) {
         escapeBlockedModes()
-        let ids = Set(externalDisplays())
+        var ids = Set(externalDisplays())
+        if enforceSwitchedOff(among: ids.subtracting(lastIDs)) { ids = Set(externalDisplays()) }
+        // Selbst abgeschaltete Monitore fehlen absichtlich – das ist kein Aussetzer.
+        let offCount = switchedOff.values.filter { !ids.contains($0.id) }.count
+        let total = ids.count + offCount
         let added = ids.subtracting(lastIDs)
         let removed = lastIDs.subtracting(ids)
         for id in added { names[id] = displayName(id) }
         let changed = !added.isEmpty || !removed.isEmpty
 
         if changed {
-            for id in removed { log("− getrennt: \(names[id] ?? "Monitor \(id)")") }
+            let offIDs = Set(switchedOff.values.map(\.id))
+            for id in removed where !offIDs.contains(id) { log("− getrennt: \(names[id] ?? "Monitor \(id)")") }
             for id in added { log("+ verbunden: \(names[id] ?? "Monitor \(id)")") }
             log("Externe Monitore jetzt: \(ids.count)")
         }
@@ -699,14 +809,14 @@ final class Watcher {
 
         if ids.isEmpty {
             // Dock abgezogen: kein Aussetzer, alles zurücksetzen.
-            if peakCount > 0 { log("Keine externen Monitore mehr (Dock vermutlich getrennt).") }
+            if peakCount > 0 && offCount == 0 { log("Keine externen Monitore mehr (Dock vermutlich getrennt).") }
             peakCount = 0
             inDropout = false
             attempts = 0
             activeProfileName = nil
-        } else if ids.count >= peakCount {
+        } else if total >= peakCount {
             if inDropout { log("Wiederhergestellt: alle \(ids.count) Monitore sind wieder da.") }
-            peakCount = ids.count
+            peakCount = total
             inDropout = false
             attempts = 0
         } else {
@@ -716,7 +826,7 @@ final class Watcher {
                 log("AUSSETZER: \(ids.count) von \(peakCount) externen Monitoren aktiv (Auslöser: \(trigger)).")
                 if !lastSnapshot.isEmpty { log("Zustand davor: \(lastSnapshot)") }
             }
-            tryRecover(current: ids.count)
+            tryRecover(current: total)
         }
 
         // Profil bzw. Sparmodus anwenden – nach allem, wobei macOS die Monitore neu einstellt.
@@ -765,16 +875,14 @@ final class Watcher {
             // Hat der Watchdog gerade erst repariert, nicht noch einmal.
             guard Date().timeIntervalSince(self.lastRecover) > 15 else { return }
             self.lastRecover = Date()
-            let rebuild = { [weak self] in
-                let ids = externalsByKey().filter { rebuildKeys.contains($0.key) }.map(\.value)
-                rebuildSignals(ids) { self?.schedule("nach Zuklappen") }
-            }
             if self.config.resyncAfterLidClose {
-                repairDisplays(reason: "Nach dem Zuklappen neu verbinden") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { rebuild() }
+                reconnectDisplays(reason: "Nach dem Zuklappen neu verbinden") { [weak self] in
+                    self?.schedule("nach Zuklappen")
                 }
             } else {
-                rebuild()
+                let ids = externalsByKey().filter { rebuildKeys.contains($0.key) }.map(\.value)
+                log("Nach dem Zuklappen: Signal der markierten Monitore neu aufbauen …")
+                rebuildSignals(ids) { [weak self] in self?.schedule("nach Zuklappen") }
             }
         }
         lidResync = work
@@ -794,8 +902,13 @@ final class Watcher {
         }
         attempts += 1
         lastRecover = Date()
-        repairDisplays(reason: "Reparaturversuch \(attempts)/\(config.maxRecoverAttempts)") { [weak self] in
-            self?.schedule("nach Reparatur")
+        let reason = "Reparaturversuch \(attempts)/\(config.maxRecoverAttempts)"
+        let done: () -> Void = { [weak self] in self?.schedule("nach Reparatur") }
+        // Bildschirme ausschalten sperrt den Mac – nur beim letzten Versuch und nur, wenn erlaubt.
+        if config.allowDisplaySleep && attempts == config.maxRecoverAttempts {
+            repairDisplays(reason: reason, then: done)
+        } else {
+            reconnectDisplays(reason: reason, then: done)
         }
     }
 }
@@ -886,12 +999,20 @@ func cmdSet(_ args: [String]) -> Int32 {
     return 1
 }
 
-func cmdRepair() {
-    log("Manuelle Reparatur: Bildschirme aus und wieder an …")
-    displaysSleep()
-    Thread.sleep(forTimeInterval: 3)
-    runTool("/usr/bin/caffeinate", ["-u", "-t", "2"], wait: true)
-    Thread.sleep(forTimeInterval: 3)
+func cmdRepair(sleep: Bool) {
+    _ = loadConfig()  // gesperrte Modi kennen
+    if sleep {
+        log("Manuelle Reparatur: Bildschirme aus und wieder an …")
+        displaysSleep()
+        Thread.sleep(forTimeInterval: 3)
+        runTool("/usr/bin/caffeinate", ["-u", "-t", "2"], wait: true)
+        Thread.sleep(forTimeInterval: 3)
+    } else {
+        var finished = false
+        reconnectDisplays(reason: "Manuelle Reparatur") { finished = true }
+        while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        Thread.sleep(forTimeInterval: 1)
+    }
     log("Nach Reparatur: \(snapshot())")
 }
 
@@ -905,7 +1026,8 @@ func printHelp() {
           dockfix list [--modes]       Monitore und aktuelle Modi anzeigen (mit --modes: alle Modi)
           dockfix apply                Sparmodus jetzt auf alle externen Monitore anwenden
           dockfix set <Nr> <BxH> [Hz]  Einen Monitor gezielt einstellen, z. B. dockfix set 1 2560x1440 60
-          dockfix repair               Bildschirme aus- und wieder einschalten (bei Blackscreen)
+          dockfix repair               Signal aller externen Monitore neu aufbauen (Mac bleibt entsperrt)
+          dockfix repair --sleep       Bildschirme aus- und wieder einschalten (sperrt ggf. den Mac)
           dockfix watch                Watchdog ohne Menüleiste im Terminal laufen lassen
 
         Konfiguration: \(configURL.path)
@@ -925,7 +1047,7 @@ func runCommandLine(_ arguments: [String]) -> Int32? {
     case "set":
         return cmdSet(Array(arguments.dropFirst()))
     case "repair":
-        cmdRepair()
+        cmdRepair(sleep: arguments.contains("--sleep"))
     case "watch":
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)

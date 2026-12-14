@@ -29,10 +29,10 @@
     $('dropout-banner').hidden = !s.inDropout;
 
     // Tabelle nur neu aufbauen, wenn sich etwas geändert hat – sonst klappt eine offene Auswahl zu.
-    const displaysSig = JSON.stringify(s.displays || []);
+    const displaysSig = JSON.stringify([s.displays || [], s.switchedOff || []]);
     if (displaysSig !== lastDisplays) {
       lastDisplays = displaysSig;
-      renderDisplays(s.displays || []);
+      renderDisplays(s.displays || [], s.switchedOff || [], s.canSwitch !== false);
     }
     const over = (s.displays || []).some(d => !d.builtin && (d.modes || []).some(m => m.id === d.mode && m.overLimit));
     $('mode-hint').textContent = over && !s.activeProfile
@@ -56,6 +56,7 @@
     setSelect('minExternalDisplays', c.minExternalDisplays || 2);
     form.elements.autoRecover.checked = !!c.autoRecover;
     form.elements.resyncAfterLidClose.checked = c.resyncAfterLidClose !== false;
+    form.elements.allowDisplaySleep.checked = !!c.allowDisplaySleep;
     $('login-item').checked = s.loginItem === 'enabled';
     $('login-hint').textContent = s.loginItem === 'requiresApproval'
       ? '– bitte unter Systemeinstellungen → Allgemein → Anmeldeobjekte erlauben' : '';
@@ -70,7 +71,7 @@
     rendering = false;
   }
 
-  function renderDisplays(displays) {
+  function renderDisplays(displays, switchedOff, canSwitch) {
     const rows = displays.map(d => {
       let setting = esc(d.label);
       if (!d.builtin && d.modes && d.modes.length) {
@@ -88,11 +89,16 @@
           </div>`;
       }
       return `<tr class="${d.builtin ? 'muted' : ''}">
-        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}</td>
+        <td>${esc(d.name)}${d.builtin ? '<span class="tag">intern</span>' : ''}${!d.builtin && canSwitch
+          ? `<div><button class="link" type="button" data-switch-off="${esc(d.key)}" title="Monitor abschalten, z. B. wenn du nur einen brauchst">abschalten</button></div>` : ''}</td>
         <td>${setting}</td>
         <td class="num">${fmt(d.gbps)} Gbit/s</td>
       </tr>`;
-    }).join('');
+    }).join('') + switchedOff.map(d => `<tr class="muted">
+        <td>${esc(d.name)}<span class="tag">aus</span></td>
+        <td>abgeschaltet <button class="btn" type="button" data-switch-on="${esc(d.key)}">Einschalten</button></td>
+        <td class="num">–</td>
+      </tr>`).join('');
     $('display-rows').innerHTML = rows || '<tr class="muted"><td colspan="3">Keine Monitore gefunden.</td></tr>';
   }
 
@@ -126,6 +132,10 @@
   $('display-rows').addEventListener('click', e => {
     const btn = e.target.closest('[data-rebuild-now]');
     if (btn) send('rebuildNow', { key: btn.dataset.rebuildNow });
+    const off = e.target.closest('[data-switch-off]');
+    if (off) send('switchOff', { key: off.dataset.switchOff });
+    const on = e.target.closest('[data-switch-on]');
+    if (on) send('switchOn', { key: on.dataset.switchOn });
     const block = e.target.closest('[data-block]');
     if (block) send('blockMode', { key: block.dataset.block });
     const unblock = e.target.closest('[data-unblock]');
@@ -172,7 +182,8 @@
       maxResolution: form.elements.maxResolution.value,
       minExternalDisplays: Number(form.elements.minExternalDisplays.value),
       autoRecover: form.elements.autoRecover.checked,
-      resyncAfterLidClose: form.elements.resyncAfterLidClose.checked
+      resyncAfterLidClose: form.elements.resyncAfterLidClose.checked,
+      allowDisplaySleep: form.elements.allowDisplaySleep.checked
     });
   });
 

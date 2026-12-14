@@ -124,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let total = externals.reduce(0.0) { $0 + ($1["gbps"] as? Double ?? 0) }
         let count = externals.count == 1 ? "1 externer Monitor" : "\(externals.count) externe Monitore"
         let lid = watcher.lidClosed == true ? " · zugeklappt" : ""
+            + (switchedOff.isEmpty ? "" : " · \(switchedOff.count) abgeschaltet")
             + (watcher.activeProfileName.map { " · Profil „\($0)“" } ?? "")
         return String(format: "%@ · ca. %.1f Gbit/s%@", count, total, lid)
     }
@@ -140,6 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(item("Protokoll öffnen", #selector(openLog), "l"))
         menu.addItem(.separator())
         addMonitorMenus(to: menu)
+        for (key, entry) in switchedOff.sorted(by: { $0.value.name < $1.value.name }) {
+            let on = NSMenuItem(title: "\(entry.name) einschalten", action: #selector(menuSwitchOn(_:)), keyEquivalent: "")
+            on.target = self
+            on.representedObject = key
+            menu.addItem(on)
+        }
         addProfileMenu(to: menu)
         menu.addItem(.separator())
         if let v = availableUpdate {
@@ -189,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Aktionen
 
     @objc func repairNow() {
-        repairDisplays(reason: "Manuelle Reparatur") { [weak self] in self?.watcher.schedule("nach Reparatur") }
+        reconnectDisplays(reason: "Manuelle Reparatur") { [weak self] in self?.watcher.schedule("nach Reparatur") }
     }
 
     @objc func applyNow() {
@@ -231,6 +238,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             auto.state = watcher.config.signalRebuildDisplays.contains(displayKey(id)) ? .on : .off
             sub.addItem(auto)
             sub.addItem(.separator())
+            let off = NSMenuItem(title: "Monitor abschalten", action: #selector(menuSwitchOff(_:)), keyEquivalent: "")
+            off.target = self
+            off.representedObject = displayKey(id)
+            off.isEnabled = canSwitchDisplays
+            sub.addItem(off)
             sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
             entry.submenu = sub
             menu.addItem(entry)
@@ -299,6 +311,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuToggleRebuild(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         setRebuild(key: key, enabled: !watcher.config.signalRebuildDisplays.contains(key))
+    }
+
+    @objc func menuSwitchOff(_ sender: NSMenuItem) {
+        if let key = sender.representedObject as? String { switchOff(key: key) }
+    }
+
+    @objc func menuSwitchOn(_ sender: NSMenuItem) {
+        if let key = sender.representedObject as? String { switchOn(key: key) }
+    }
+
+    /// Monitor abschalten und das merken, damit er auch nach dem Neu-Einstecken aus bleibt.
+    func switchOff(key: String) {
+        guard let id = externalsByKey()[key] else { return }
+        if switchOffDisplay(id) {
+            var c = watcher.config
+            if !c.disabledDisplays.contains(key) { c.disabledDisplays.append(key) }
+            watcher.updateConfig(c)
+        }
+        refresh()
+    }
+
+    func switchOn(key: String) {
+        var c = watcher.config
+        c.disabledDisplays.removeAll { $0 == key }
+        watcher.updateConfig(c)
+        switchOnDisplay(key: key)
+        refresh()
     }
 
     func rebuildNow(key: String) {
@@ -488,6 +527,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         let state: [String: Any] = [
             "displays": displayStates(modesFor: c),
+            "switchedOff": switchedOff.map { ["key": $0.key, "name": $0.value.name] },
+            "canSwitch": canSwitchDisplays,
             "profiles": profileStates(),
             "activeProfile": watcher.activeProfileName as Any,
             "statusLine": statusLine(),
@@ -499,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "minExternalDisplays": c.minExternalDisplays,
                 "autoRecover": c.autoRecover,
                 "resyncAfterLidClose": c.resyncAfterLidClose,
+                "allowDisplaySleep": c.allowDisplaySleep,
             ],
             "lidClosed": watcher.lidClosed as Any,
             "loginItem": loginStatus,
@@ -541,6 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let n = body["minExternalDisplays"] as? Int { c.minExternalDisplays = max(1, n) }
             if let a = body["autoRecover"] as? Bool { c.autoRecover = a }
             if let r = body["resyncAfterLidClose"] as? Bool { c.resyncAfterLidClose = r }
+            if let s = body["allowDisplaySleep"] as? Bool { c.allowDisplaySleep = s }
             watcher.updateConfig(c)
         case "updateAvailable":
             // Neue Version gefunden: Menü anpassen; beim ersten Mal pro Version das Fenster zeigen.
@@ -560,6 +603,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let key = body["key"] as? String { blockCurrentMode(key: key) }
         case "unblockMode":
             if let key = body["key"] as? String, let mode = body["mode"] as? String { unblockMode(key: key, modeID: mode) }
+        case "switchOff":
+            if let key = body["key"] as? String { switchOff(key: key) }
+        case "switchOn":
+            if let key = body["key"] as? String { switchOn(key: key) }
         case "rebuildNow":
             if let key = body["key"] as? String { rebuildNow(key: key) }
         case "saveProfile":
@@ -580,6 +627,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // UF: 7) Beim Update-Neustart nicht blockieren
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         .terminateNow
+    }
+
+    /// Beim Beenden keinen Monitor dunkel zurücklassen. Beim nächsten Start schaltet DockFix
+    /// gemerkte Monitore wieder ab.
+    func applicationWillTerminate(_ notification: Notification) {
+        switchOnAllDisplays()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
