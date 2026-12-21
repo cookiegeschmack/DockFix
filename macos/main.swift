@@ -72,15 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         webView = WKWebView(frame: .zero, configuration: config)
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "DockFix"
-        window.minSize = NSSize(width: 560, height: 480)
+        window.minSize = NSSize(width: 760, height: 520)
         window.contentView = webView
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("DockFixMain")
+        window.setFrameAutosaveName("DockFixMain2")  // neues Layout: alte, kleinere Fenstergröße nicht übernehmen
 
         // UF: 4) WebView & Fenster bekannt machen
         updater.webView = webView
@@ -89,6 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let dir = Bundle.main.resourceURL?.appendingPathComponent("app", isDirectory: true) {
             webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
         }
+    }
+
+    /// Fenster auf der Seite „Monitore“ öffnen.
+    @objc func showMonitors() {
+        showWindow()
+        webView.evaluateJavaScript("window.DockFixUI && DockFixUI.showPage('monitors')")
     }
 
     /// Fenster öffnen und die Erklärung „Was macht DockFix?“ zeigen.
@@ -254,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             power.representedObject = displayKey(id)
             power.state = .on
             sub.addItem(power)
-            sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
+            sub.addItem(item("Auflösung ändern …", #selector(showMonitors), ""))
             entry.submenu = sub
             menu.addItem(entry)
         }
@@ -586,6 +592,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "active": p.name == watcher.activeProfileName,
                 "available": p.covers(keys),
                 "summary": p.displays.map(\.summary),
+                "displays": p.displays.map { d -> [String: Any] in
+                    [
+                        "name": d.name, "main": d.main ?? false,
+                        "label": modeLabel(width: d.width, height: d.height, pixelWidth: d.pixelWidth, hz: d.hz),
+                    ]
+                },
                 "audioOutput": p.audioOutput.map { ["uid": $0.uid, "name": $0.name] } as Any,
                 "audioInput": p.audioInput.map { ["uid": $0.uid, "name": $0.name] } as Any,
             ]

@@ -10,105 +10,156 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <header id="topbar">
-    <img src="img/icon-128.png" alt="" class="app-icon" width="22" height="22">
-    <strong>DockFix</strong>
-    <span id="status-line" class="status-line">…</span>
-    <button class="info-btn" type="button" id="info-open" title="Was macht DockFix?" aria-label="Was macht DockFix?">i</button>
-  </header>
+  <div class="app">
+    <!-- Seitenleiste wie in den Systemeinstellungen -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="img/icon-128.png" alt="" width="30" height="30">
+        <div>
+          <strong>DockFix</strong>
+          <span id="brand-status" class="brand-status"><span class="dot"></span><span id="brand-status-text">…</span></span>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Bereiche">
+        <button class="nav-item" data-page="monitors" type="button"><span class="nav-icon">🖥️</span>Monitore</button>
+        <button class="nav-item" data-page="profiles" type="button"><span class="nav-icon">💾</span>Profile<span id="nav-profile" class="nav-badge"></span></button>
+        <button class="nav-item" data-page="settings" type="button"><span class="nav-icon">⚙️</span>Einstellungen</button>
+        <button class="nav-item" data-page="log" type="button"><span class="nav-icon">📝</span>Protokoll</button>
+      </nav>
+      <div class="sidebar-foot">
+        <button class="nav-item small" type="button" id="info-open"><span class="nav-icon">ℹ️</span>Was macht DockFix?</button>
+        <button class="nav-item small" type="button" onclick="WhatsNew.show(true)"><span class="nav-icon">✨</span>Was ist neu?</button>
+      </div>
+    </aside>
 
-  <main>
-    <div id="dropout-banner" class="banner" hidden>
-      ⚠️ Ein Monitor ist ausgefallen. DockFix versucht, die Verbindung neu aufzubauen.
+    <div class="content">
+      <header id="topbar" class="page-head">
+        <div class="page-title">
+          <h1 id="page-title">Monitore</h1>
+          <span id="status-line" class="status-line">…</span>
+        </div>
+        <button class="btn" data-action="repair" type="button" title="Signal aller externen Monitore neu aufbauen – der Mac bleibt entsperrt">↻ Neu verbinden</button>
+      </header>
+
+      <div id="dropout-banner" class="banner" hidden>
+        <span>⚠️</span>
+        <div><strong>Ein Monitor ist ausgefallen.</strong> DockFix baut die Verbindung gerade neu auf.</div>
+      </div>
+
+      <!-- ── Monitore ─────────────────────────────────────────── -->
+      <section class="page" id="page-monitors">
+        <div class="stage">
+          <div id="arrangement" class="arrangement" aria-label="Anordnung der Bildschirme"></div>
+          <div class="stage-hint">Ziehen zum Anordnen · Doppelklick macht zum Hauptbildschirm</div>
+        </div>
+        <div id="switched-off" class="switched-off" hidden></div>
+        <div id="display-detail"></div>
+        <p class="footnote" id="total-line"></p>
+      </section>
+
+      <!-- ── Profile ──────────────────────────────────────────── -->
+      <section class="page" id="page-profiles" hidden>
+        <p class="lead">Ein Profil merkt sich Auflösung, Hz, Anordnung und Hauptbildschirm deiner Monitore – auf Wunsch auch Ton und Mikrofon. Sind alle Monitore eines Profils verbunden, stellt DockFix es automatisch wieder her.</p>
+        <div id="profiles" class="profiles"></div>
+        <form id="new-profile" class="new-profile group" autocomplete="off">
+          <div class="new-profile-text">
+            <strong>Neues Profil</strong>
+            <span class="muted">Speichert, wie deine Monitore gerade eingestellt sind.</span>
+          </div>
+          <input name="name" type="text" maxlength="40" placeholder="Name, z. B. Schreibtisch" aria-label="Name des Profils">
+          <button class="btn primary" type="submit">Speichern</button>
+        </form>
+      </section>
+
+      <!-- ── Einstellungen ────────────────────────────────────── -->
+      <section class="page" id="page-settings" hidden>
+        <form id="settings" autocomplete="off">
+          <h3 class="group-title">Sparmodus</h3>
+          <div class="group">
+            <p class="group-lead">Weniger Bilddaten bedeuten weniger Last am Dock. Für Monitore in einem Profil gilt der Sparmodus nicht. <span id="sparmodus-profile-hint"></span></p>
+            <label class="row">
+              <span class="row-text"><span>Greift ab</span></span>
+              <select name="minExternalDisplays">
+                <option value="1">1 externem Monitor</option>
+                <option value="2">2 externen Monitoren</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="row-text"><span>Höchste Bildwiederholrate</span></span>
+              <select name="maxRefreshHz">
+                <option value="30">30 Hz</option>
+                <option value="50">50 Hz</option>
+                <option value="60">60 Hz (empfohlen)</option>
+                <option value="75">75 Hz</option>
+                <option value="100">100 Hz</option>
+                <option value="1000">keine Grenze</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="row-text"><span>Höchste Signal-Auflösung</span></span>
+              <select name="maxResolution">
+                <option value="">keine Grenze</option>
+                <option value="3840x2160">3840 × 2160 (4K)</option>
+                <option value="3440x1440">3440 × 1440</option>
+                <option value="2560x1440">2560 × 1440</option>
+                <option value="1920x1080">1920 × 1080</option>
+              </select>
+            </label>
+          </div>
+
+          <h3 class="group-title">Neu verbinden</h3>
+          <div class="group">
+            <label class="row">
+              <span class="row-text"><span>Bei Aussetzern automatisch neu verbinden</span><small>Fällt ein Monitor aus, baut DockFix sein Bild neu auf.</small></span>
+              <span class="switch"><input type="checkbox" name="autoRecover"><span class="slider"></span></span>
+            </label>
+            <label class="row">
+              <span class="row-text"><span>Nach dem Zuklappen neu verbinden</span><small>Monitore flackern kurz, der Mac bleibt entsperrt.</small></span>
+              <span class="switch"><input type="checkbox" name="resyncAfterLidClose"><span class="slider"></span></span>
+            </label>
+            <label class="row">
+              <span class="row-text"><span>Als letzten Ausweg Bildschirme ausschalten</span><small>Sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt.</small></span>
+              <span class="switch"><input type="checkbox" name="allowDisplaySleep"><span class="slider"></span></span>
+            </label>
+          </div>
+
+          <h3 class="group-title">Sicherheit &amp; Allgemein</h3>
+          <div class="group">
+            <label class="row">
+              <span class="row-text"><span>Nach Änderungen 30 Sekunden nachfragen</span><small>Ohne „Behalten“ stellt DockFix den Zustand davor wieder her.</small></span>
+              <span class="switch"><input type="checkbox" name="confirmChanges"><span class="slider"></span></span>
+            </label>
+            <label class="row">
+              <span class="row-text"><span>Beim Anmelden starten</span><small id="login-hint"></small></span>
+              <span class="switch"><input type="checkbox" id="login-item"><span class="slider"></span></span>
+            </label>
+            <div class="row">
+              <span class="row-text"><span>Updates</span><small id="update-status">DockFix sucht selbst nach neuen Versionen.</small></span>
+              <button class="btn" type="button" onclick="UpdateFeature.check({ manual: true })">Jetzt suchen</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- ── Protokoll ────────────────────────────────────────── -->
+      <section class="page" id="page-log" hidden>
+        <div class="log-bar">
+          <div class="segmented" id="log-filter" role="tablist" aria-label="Protokoll filtern">
+            <button type="button" data-filter="all" class="on">Alles</button>
+            <button type="button" data-filter="bad">Probleme</button>
+            <button type="button" data-filter="lid">Zuklappen</button>
+            <button type="button" data-filter="profile">Profile</button>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn" data-action="openLog" type="button">In Konsole öffnen</button>
+          <button class="btn" data-action="openConfig" type="button">Einstellungsdatei</button>
+        </div>
+        <pre id="log" class="log"></pre>
+      </section>
     </div>
+  </div>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Monitore</h2>
-        <div class="actions">
-          <button class="btn" data-action="repair" title="Signal aller externen Monitore neu aufbauen – der Mac bleibt entsperrt">Neu verbinden</button>
-          <button class="btn" data-action="apply" title="Profil bzw. Sparmodus sofort anwenden">Jetzt anwenden</button>
-        </div>
-      </div>
-      <table class="displays">
-        <thead><tr><th>Monitor</th><th>Auflösung &amp; Bildwiederholrate</th><th class="num">Datenrate</th></tr></thead>
-        <tbody id="display-rows"></tbody>
-        <tfoot><tr><td colspan="2">Extern gesamt (Schätzung)</td><td class="num" id="total-gbps">–</td></tr></tfoot>
-      </table>
-      <p class="hint mode-hint" id="mode-hint"></p>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Anordnung</h2>
-        <div class="actions">
-          <button class="btn" type="button" id="make-main" disabled title="Ausgewählten Bildschirm zum Hauptbildschirm machen (Menüleiste und Dock)">Als Hauptbildschirm</button>
-        </div>
-      </div>
-      <p class="hint">Bildschirm ziehen zum Verschieben, anklicken zum Auswählen. Der Hauptbildschirm hat die Menüleiste (★).</p>
-      <div id="arrangement" class="arrangement" aria-label="Anordnung der Bildschirme"></div>
-    </section>
-
-    <section class="card">
-      <h2>Profile</h2>
-      <p class="hint">Ein Profil merkt sich Auflösung, Hz, Anordnung und Hauptbildschirm deiner externen Monitore – auf Wunsch auch Ton und Mikrofon. DockFix stellt alles automatisch wieder her – nach dem Einstecken, Zuklappen und Aufwachen.</p>
-      <div id="profiles" class="profiles"></div>
-      <form id="new-profile" class="new-profile" autocomplete="off">
-        <input name="name" type="text" maxlength="40" placeholder="Name, z. B. Schreibtisch" aria-label="Name des Profils">
-        <button class="btn primary" type="submit">Aktuelle Einstellung als Profil speichern</button>
-      </form>
-    </section>
-
-    <section class="card">
-      <h2>Sparmodus</h2>
-      <p class="hint">Weniger Bilddaten bedeuten weniger Last am Dock. Die Ansichtsgröße bleibt möglichst gleich. <span id="sparmodus-profile-hint"></span></p>
-      <form id="settings" class="settings">
-        <label>Höchste Bildwiederholrate
-          <select name="maxRefreshHz">
-            <option value="30">30 Hz</option>
-            <option value="50">50 Hz</option>
-            <option value="60">60 Hz (empfohlen)</option>
-            <option value="75">75 Hz</option>
-            <option value="100">100 Hz</option>
-            <option value="1000">keine Grenze</option>
-          </select>
-        </label>
-        <label>Höchste Signal-Auflösung
-          <select name="maxResolution">
-            <option value="">keine Grenze</option>
-            <option value="3840x2160">3840 × 2160 (4K)</option>
-            <option value="3440x1440">3440 × 1440</option>
-            <option value="2560x1440">2560 × 1440</option>
-            <option value="1920x1080">1920 × 1080</option>
-          </select>
-        </label>
-        <label>Greift ab
-          <select name="minExternalDisplays">
-            <option value="1">1 externem Monitor</option>
-            <option value="2">2 externen Monitoren</option>
-          </select>
-        </label>
-        <label class="check"><input type="checkbox" name="autoRecover"> Bei Aussetzern automatisch neu verbinden</label>
-        <label class="check"><input type="checkbox" name="resyncAfterLidClose"> Nach dem Zuklappen automatisch neu verbinden <span class="hint">– Monitore flackern kurz, der Mac bleibt entsperrt</span></label>
-        <label class="check"><input type="checkbox" name="confirmChanges"> Nach Änderungen 30 Sekunden lang nachfragen <span class="hint">– ohne „Behalten“ stellt DockFix den Zustand davor wieder her</span></label>
-        <label class="check"><input type="checkbox" name="allowDisplaySleep"> Als letzten Ausweg Bildschirme ausschalten <span class="hint">– sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt</span></label>
-        <label class="check"><input type="checkbox" id="login-item"> Beim Anmelden starten <span id="login-hint" class="hint"></span></label>
-      </form>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Protokoll</h2>
-        <div class="actions">
-          <button class="btn" data-action="openLog">In Konsole öffnen</button>
-          <button class="btn" data-action="openConfig">Einstellungsdatei zeigen</button>
-          <button class="btn" onclick="WhatsNew.show(true)">Was ist neu?</button>
-        </div>
-      </div>
-      <pre id="log" class="log"></pre>
-      <p class="hint" id="update-status"></p>
-    </section>
-  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- Info: Was DockFix macht, in einfachen Worten. Bei neuen Funktionen hier ergänzen. -->
   <div id="info" class="uf-modal" hidden>
@@ -131,7 +182,7 @@
           <li><span>🖥️</span><div><strong>Monitore abschalten</strong>Brauchst du nur einen Bildschirm, schaltest du die anderen ab und später wieder ein.</div></li>
           <li><span>📝</span><div><strong>Protokoll</strong>DockFix schreibt auf, wann ein Monitor ausfällt. So lässt sich der Fehler finden.</div></li>
         </ul>
-        <p class="hint info-note">Kabel oder Dock kann DockFix nicht reparieren. Am stabilsten laufen Monitore direkt über DisplayPort statt über HDMI-Adapter.</p>
+        <p class="muted info-note">Kabel oder Dock kann DockFix nicht reparieren. Am stabilsten laufen Monitore direkt über DisplayPort statt über HDMI-Adapter.</p>
       </div>
       <div class="uf-foot">
         <button type="button" class="uf-btn uf-ghost" id="info-whatsnew">Was ist neu?</button>

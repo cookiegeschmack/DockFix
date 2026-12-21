@@ -336,6 +336,9 @@ func displayStates(modesFor config: Config? = nil) -> [[String: Any]] {
             "hz": hzText(m),
             "gbps": (estimatedGbps(m) * 10).rounded() / 10,
             "mode": modeID(m),
+            "w": m.width, "h": m.height, "pw": m.pixelWidth, "ph": m.pixelHeight,
+            "hzValue": (m.refreshRate * 100).rounded() / 100,
+            "main": CGDisplayIsMain(id) != 0,
         ]
         if let config, !builtin {
             state["rebuild"] = config.signalRebuildDisplays.contains(displayKey(id))
@@ -344,7 +347,11 @@ func displayStates(modesFor config: Config? = nil) -> [[String: Any]] {
                 .reduce(into: [String: String]()) { $0[modeID($1)] = modeLabel($1) }
                 .map { ["id": $0.key, "label": $0.value] }
             state["modes"] = uniqueModes(id).map { mode -> [String: Any] in
-                ["id": modeID(mode), "label": modeLabel(mode), "overLimit": !fits(mode, config)]
+                [
+                    "id": modeID(mode), "label": modeLabel(mode), "overLimit": !fits(mode, config),
+                    "w": mode.width, "h": mode.height, "pw": mode.pixelWidth, "ph": mode.pixelHeight,
+                    "hz": (mode.refreshRate * 100).rounded() / 100,
+                ]
             }
         }
         return state
