@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     /// Modus vor der letzten Änderung in DockFix (je Monitor) – für „Modus sperren“
     var previousMode: [String: String] = [:]
     var updateTimer: Timer?
+    /// „Neue Einstellung behalten?“ nach Änderungen in DockFix
+    let confirm = ConfirmController()
 
     // UF: 1) Updater anlegen
     let updater = UpdateManager(config: {
@@ -43,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         watcher.onChange = { [weak self] in self?.refresh() }
         watcher.start()
+        confirm.onFinish = { [weak self] _ in self?.watcher.reapply() }
 
         // UF: 5) Ergebnis des letzten Updates auswerten, ggf. „In Programme verschieben“
         updater.runLaunchChecks()
@@ -69,15 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         webView = WKWebView(frame: .zero, configuration: config)
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "DockFix"
-        window.minSize = NSSize(width: 560, height: 480)
+        window.minSize = NSSize(width: 760, height: 520)
         window.contentView = webView
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("DockFixMain")
+        window.setFrameAutosaveName("DockFixMain2")  // neues Layout: alte, kleinere Fenstergröße nicht übernehmen
 
         // UF: 4) WebView & Fenster bekannt machen
         updater.webView = webView
@@ -86,6 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let dir = Bundle.main.resourceURL?.appendingPathComponent("app", isDirectory: true) {
             webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
         }
+    }
+
+    /// Fenster auf der Seite „Monitore“ öffnen.
+    @objc func showMonitors() {
+        showWindow()
+        webView.evaluateJavaScript("window.DockFixUI && DockFixUI.showPage('monitors')")
     }
 
     /// Fenster öffnen und die Erklärung „Was macht DockFix?“ zeigen.
@@ -251,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             power.representedObject = displayKey(id)
             power.state = .on
             sub.addItem(power)
-            sub.addItem(item("Auflösung ändern …", #selector(showWindow), ""))
+            sub.addItem(item("Auflösung ändern …", #selector(showMonitors), ""))
             entry.submenu = sub
             menu.addItem(entry)
         }
@@ -299,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         log("Gesperrt für \(displayName(id)): \(modeLabel(current))")
         watcher.updateConfig(c)
         let target = previousMode[key].flatMap { findMode(id, modeID: $0) } ?? safeMode(for: id, instead: current)
-        if let target { setModeFromUser(key: key, modeID: modeID(target)) } else { refresh() }
+        if let target { setModeFromUser(key: key, modeID: modeID(target), ask: false) } else { refresh() }
     }
 
     func unblockMode(key: String, modeID wanted: String) {
@@ -385,7 +394,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     /// Modus, den du in DockFix wählst: einstellen und ins aktive Profil übernehmen, damit er bleibt.
-    func setModeFromUser(key: String, modeID wanted: String) {
+    /// Danach fragt DockFix, ob er bleiben soll (nicht beim Zurückschalten nach „Modus sperren“).
+    func setModeFromUser(key: String, modeID wanted: String, ask: Bool = true) {
+        guard ask, let id = externalsByKey()[key], let mode = findMode(id, modeID: wanted) else {
+            performSetMode(key: key, modeID: wanted)
+            return
+        }
+        confirm.change("\(displayName(id)): \(modeLabel(mode))", seconds: watcher.config.confirmSeconds) {
+            performSetMode(key: key, modeID: wanted)
+        }
+    }
+
+    func performSetMode(key: String, modeID wanted: String) {
         guard let id = externalsByKey()[key], let mode = findMode(id, modeID: wanted) else {
             log("Dieser Modus ist gerade nicht verfügbar.")
             pushState()
@@ -438,11 +458,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func applyProfile(named name: String) {
         var store = loadProfiles()
         guard let i = store.profiles.firstIndex(where: { $0.name == name }) else { return }
-        store.profiles[i].auto = true
-        store.active = name
+        confirm.change("Profil „\(name)“ angewendet", seconds: watcher.config.confirmSeconds) {
+            store.profiles[i].auto = true
+            store.active = name
+            saveProfiles(store)
+            log("Profil „\(name)“ ausgewählt.")
+            watcher.reapply()
+        }
+    }
+
+    // MARK: Anordnung, Hauptbildschirm, Ton
+
+    func moveFromUser(key: String, x: Double, y: Double) {
+        guard let id = arrangedByKey()[key] else { return }
+        confirm.change("Anordnung: \(displayName(id)) verschoben", seconds: watcher.config.confirmSeconds) {
+            if moveDisplay(id, to: CGPoint(x: x, y: y)) { storeLayoutInActiveProfile() }
+        }
+        refresh()
+    }
+
+    func mainFromUser(key: String) {
+        guard let id = arrangedByKey()[key] else { return }
+        confirm.change("\(displayName(id)) ist jetzt Hauptbildschirm", seconds: watcher.config.confirmSeconds) {
+            if makeMainDisplay(id) { storeLayoutInActiveProfile() }
+        }
+        refresh()
+    }
+
+    /// Anordnung und Hauptbildschirm, die du in DockFix änderst, ins aktive Profil übernehmen.
+    func storeLayoutInActiveProfile() {
+        guard let name = watcher.activeProfileName else { return }
+        var store = loadProfiles()
+        guard let p = store.profiles.firstIndex(where: { $0.name == name }) else { return }
+        let byKey = arrangedByKey()
+        for i in store.profiles[p].displays.indices {
+            guard let id = byKey[store.profiles[p].displays[i].key] else { continue }
+            let o = displayOrigin(id)
+            store.profiles[p].displays[i].x = Int(o.x)
+            store.profiles[p].displays[i].y = Int(o.y)
+            store.profiles[p].displays[i].main = CGDisplayIsMain(id) != 0
+        }
         saveProfiles(store)
-        log("Profil „\(name)“ ausgewählt.")
-        watcher.reapply()
+        log("Profil „\(name)“: Anordnung übernommen.")
+    }
+
+    /// Tonausgabe oder Mikrofon eines Profils festlegen; leere UID = unverändert lassen.
+    func setProfileAudio(named name: String, input: Bool, uid: String) {
+        var store = loadProfiles()
+        guard let i = store.profiles.firstIndex(where: { $0.name == name }) else { return }
+        let device = audioDevices().first { $0.uid == uid }
+        let old = input ? store.profiles[i].audioInput : store.profiles[i].audioOutput
+        let choice = uid.isEmpty ? nil : AudioChoice(uid: uid, name: device?.name ?? old?.name ?? uid)
+        if input { store.profiles[i].audioInput = choice } else { store.profiles[i].audioOutput = choice }
+        saveProfiles(store)
+        log("Profil „\(name)“: \(input ? "Mikrofon" : "Tonausgabe") → \(choice?.name ?? "unverändert")")
+        if name == watcher.activeProfileName { applyProfileAudio(store.profiles[i]) }
+        refresh()
     }
 
     func deleteProfile(named name: String) {
@@ -521,6 +592,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "active": p.name == watcher.activeProfileName,
                 "available": p.covers(keys),
                 "summary": p.displays.map(\.summary),
+                "displays": p.displays.map { d -> [String: Any] in
+                    [
+                        "name": d.name, "main": d.main ?? false,
+                        "label": modeLabel(width: d.width, height: d.height, pixelWidth: d.pixelWidth, hz: d.hz),
+                    ]
+                },
+                "audioOutput": p.audioOutput.map { ["uid": $0.uid, "name": $0.name] } as Any,
+                "audioInput": p.audioInput.map { ["uid": $0.uid, "name": $0.name] } as Any,
             ]
         }
     }
@@ -537,6 +616,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             "displays": displayStates(modesFor: c),
             "switchedOff": switchedOff.map { ["key": $0.key, "name": $0.value.name] },
             "canSwitch": canSwitchDisplays,
+            "layout": layoutStates(),
+            "audio": audioStates(),
             "profiles": profileStates(),
             "activeProfile": watcher.activeProfileName as Any,
             "statusLine": statusLine(),
@@ -549,6 +630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "autoRecover": c.autoRecover,
                 "resyncAfterLidClose": c.resyncAfterLidClose,
                 "allowDisplaySleep": c.allowDisplaySleep,
+                "confirmSeconds": c.confirmSeconds,
             ],
             "lidClosed": watcher.lidClosed as Any,
             "loginItem": loginStatus,
@@ -592,6 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let a = body["autoRecover"] as? Bool { c.autoRecover = a }
             if let r = body["resyncAfterLidClose"] as? Bool { c.resyncAfterLidClose = r }
             if let s = body["allowDisplaySleep"] as? Bool { c.allowDisplaySleep = s }
+            if let n = body["confirmSeconds"] as? Double { c.confirmSeconds = max(0, n) }
             watcher.updateConfig(c)
         case "updateAvailable":
             // Neue Version gefunden: Menü anpassen; beim ersten Mal pro Version das Fenster zeigen.
@@ -615,6 +698,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let key = body["key"] as? String { switchOff(key: key) }
         case "switchOn":
             if let key = body["key"] as? String { switchOn(key: key) }
+        case "moveDisplay":
+            if let key = body["key"] as? String, let x = body["x"] as? Double, let y = body["y"] as? Double {
+                moveFromUser(key: key, x: x, y: y)
+            }
+        case "makeMain":
+            if let key = body["key"] as? String { mainFromUser(key: key) }
+        case "profileAudio":
+            if let name = body["name"] as? String {
+                setProfileAudio(named: name, input: body["input"] as? Bool ?? false, uid: body["uid"] as? String ?? "")
+            }
         case "rebuildNow":
             if let key = body["key"] as? String { rebuildNow(key: key) }
         case "saveProfile":
