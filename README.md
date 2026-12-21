@@ -46,7 +46,9 @@ Was DockFix alles macht, erklärt auch der **ⓘ-Button** oben rechts im Fenster
 | Funktion | Was passiert |
 |---|---|
 | **Sparmodus** | Sobald zwei externe Monitore dranhängen, wird die Bildwiederholrate auf 60 Hz begrenzt, auf Wunsch auch die Auflösung. Das senkt die Datenmenge durchs Dock. Die Ansichtsgröße („sieht aus wie …“) bleibt möglichst gleich. Für Monitore in einem Profil gilt der Sparmodus nicht. |
-| **Profile** | Merken sich Auflösung und Hz deiner externen Monitore und stellen sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Was du in DockFix änderst, landet automatisch im aktiven Profil. |
+| **Profile** | Merken sich Auflösung, Hz, Anordnung und Hauptbildschirm deiner externen Monitore und auf Wunsch Tonausgabe und Mikrofon. DockFix stellt sie automatisch wieder her: nach dem Einstecken, Zuklappen, Aufwachen und Neu-Verbinden. Was du in DockFix änderst, landet automatisch im aktiven Profil. Steht der Ton auf „unverändert“, fasst DockFix ihn nicht an. |
+| **Anordnung** | Zeigt alle Bildschirme als Kacheln. Ziehen verschiebt sie, sie rasten am Nachbarn ein. „Als Hauptbildschirm“ oder ein Doppelklick legt fest, wo Menüleiste und Dock sind. |
+| **Sicherheitsfrage** | Nach jeder Änderung in DockFix (Profil anwenden, Auflösung, Hz, Anordnung, Hauptbildschirm) fragt ein kleines Fenster 30 Sekunden lang „Neue Einstellung behalten?“. Ohne „Behalten“ stellt DockFix Modi, Anordnung, Ton und Profil wie vorher wieder her. Esc setzt sofort zurück, Return behält. Abschaltbar. |
 | **Neu verbinden** | Jeder externe Monitor wird kurz auf eine andere Hz-Zahl gestellt und wieder zurück. Er baut das Signal dabei komplett neu auf. Die Bildschirme gehen dafür nicht aus, der Mac bleibt also entsperrt. |
 | **Watchdog** | Fällt ein Monitor weg, während der andere noch läuft, verbindet DockFix neu. Nach höchstens 3 Versuchen gibt DockFix auf, damit es nicht in einer Schleife hängt. |
 | **Zuklappen** | Klappst du das MacBook zu, stellt macOS alle Monitore neu ein. DockFix verbindet danach einmal neu (abschaltbar). |
@@ -81,6 +83,7 @@ Alles lässt sich im Statusfenster ändern. Gespeichert wird in `~/.config/dockf
 | `blockedModes` | `{}` | gesperrte Modi je Monitor |
 | `signalRebuildDisplays` | `[]` | Monitore, deren Signal nach dem Zuklappen neu aufgebaut wird |
 | `disabledDisplays` | `[]` | abgeschaltete Monitore |
+| `confirmSeconds` | `30` | so lange fragt DockFix nach Änderungen nach; `0` = nicht nachfragen |
 | `allowDisplaySleep` | `false` | als letzten Ausweg die Bildschirme aus- und wieder einschalten; sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt |
 
 Profile stehen in `~/.config/dockfix/profiles.json`. Monitore erkennt DockFix an Hersteller-, Modell- und Seriennummer, auch nach einem Kabelwechsel. Passen mehrere Profile, gilt das zuletzt gewählte. Änderungen in den Systemeinstellungen übernimmt DockFix nicht ins Profil. Ändere Auflösung und Hz deshalb am besten direkt in DockFix.
@@ -143,6 +146,9 @@ DockFix/
 ├── macos/
 │   ├── main.swift            Menüleisten-App, Statusfenster (WKWebView), Profile, Update-Anbindung
 │   ├── DockFixCore.swift     Monitore, Sparmodus, Profile, Watchdog, Protokoll, Terminal-Befehle
+│   ├── Layout.swift          Anordnung und Hauptbildschirm
+│   ├── Audio.swift           Tonausgabe und Mikrofon (CoreAudio)
+│   ├── Confirm.swift         „Neue Einstellung behalten?“ mit 30-Sekunden-Countdown
 │   ├── UpdateManager.swift   Update-System (GitHub Releases)
 │   ├── Info.plist
 │   └── AppIcon.icns          aus design/dockfix-logo.svg (design/make_icon.sh)
@@ -157,6 +163,8 @@ DockFix/
 
 - **Monitore:** CoreGraphics (`CGDisplayRegisterReconfigurationCallback`, `CGDisplayCopyAllDisplayModes`, `CGConfigureDisplayWithDisplayMode`)
 - **Neu verbinden:** Signal-Neuaufbau über einen kurzen Moduswechsel; als letzter Ausweg (abschaltbar) `pmset displaysleepnow`, danach `caffeinate -u`
+- **Anordnung:** `CGConfigureDisplayOrigin`; Hauptbildschirm ist der Bildschirm bei (0, 0)
+- **Ton:** CoreAudio (`kAudioHardwarePropertyDefaultOutputDevice` / `…InputDevice`), Geräte über ihre UID
 - **Abschalten:** `CGSConfigureDisplayEnabled` (nicht dokumentierte CoreGraphics-Funktion, wird zur Laufzeit gesucht), gilt bis zur Abmeldung
 - **Zuklappen:** `AppleClamshellState` aus `IOPMrootDomain`
 - **Autostart:** `SMAppService.mainApp` (Anmeldeobjekt, ab macOS 13)

@@ -39,8 +39,19 @@
     </section>
 
     <section class="card">
+      <div class="card-head">
+        <h2>Anordnung</h2>
+        <div class="actions">
+          <button class="btn" type="button" id="make-main" disabled title="Ausgewählten Bildschirm zum Hauptbildschirm machen (Menüleiste und Dock)">Als Hauptbildschirm</button>
+        </div>
+      </div>
+      <p class="hint">Bildschirm ziehen zum Verschieben, anklicken zum Auswählen. Der Hauptbildschirm hat die Menüleiste (★).</p>
+      <div id="arrangement" class="arrangement" aria-label="Anordnung der Bildschirme"></div>
+    </section>
+
+    <section class="card">
       <h2>Profile</h2>
-      <p class="hint">Ein Profil merkt sich Auflösung und Hz deiner externen Monitore. DockFix stellt sie automatisch wieder her – nach dem Einstecken, Zuklappen und Aufwachen.</p>
+      <p class="hint">Ein Profil merkt sich Auflösung, Hz, Anordnung und Hauptbildschirm deiner externen Monitore – auf Wunsch auch Ton und Mikrofon. DockFix stellt alles automatisch wieder her – nach dem Einstecken, Zuklappen und Aufwachen.</p>
       <div id="profiles" class="profiles"></div>
       <form id="new-profile" class="new-profile" autocomplete="off">
         <input name="name" type="text" maxlength="40" placeholder="Name, z. B. Schreibtisch" aria-label="Name des Profils">
@@ -79,6 +90,7 @@
         </label>
         <label class="check"><input type="checkbox" name="autoRecover"> Bei Aussetzern automatisch neu verbinden</label>
         <label class="check"><input type="checkbox" name="resyncAfterLidClose"> Nach dem Zuklappen automatisch neu verbinden <span class="hint">– Monitore flackern kurz, der Mac bleibt entsperrt</span></label>
+        <label class="check"><input type="checkbox" name="confirmChanges"> Nach Änderungen 30 Sekunden lang nachfragen <span class="hint">– ohne „Behalten“ stellt DockFix den Zustand davor wieder her</span></label>
         <label class="check"><input type="checkbox" name="allowDisplaySleep"> Als letzten Ausweg Bildschirme ausschalten <span class="hint">– sperrt den Mac, wenn er nach dem Ausschalten ein Passwort verlangt</span></label>
         <label class="check"><input type="checkbox" id="login-item"> Beim Anmelden starten <span id="login-hint" class="hint"></span></label>
       </form>
@@ -111,7 +123,9 @@
         <ul class="info-list">
           <li><span>🔌</span><div><strong>Neu verbinden</strong>Fällt ein Monitor aus, baut DockFix sein Bild neu auf. Der Mac bleibt dabei entsperrt.</div></li>
           <li><span>💻</span><div><strong>Zuklappen</strong>Beim Zuklappen stellt macOS alle Monitore um. DockFix verbindet danach einmal neu.</div></li>
-          <li><span>💾</span><div><strong>Profile</strong>DockFix merkt sich Auflösung und Hz deiner Monitore und stellt sie automatisch wieder her.</div></li>
+          <li><span>💾</span><div><strong>Profile</strong>DockFix merkt sich Auflösung, Hz, Anordnung und Hauptbildschirm deiner Monitore, auf Wunsch auch Ton und Mikrofon, und stellt alles automatisch wieder her.</div></li>
+          <li><span>🧩</span><div><strong>Anordnung</strong>Bildschirme per Maus verschieben und festlegen, welcher die Menüleiste bekommt.</div></li>
+          <li><span>⏱️</span><div><strong>Sicherheitsfrage</strong>Nach jeder Änderung hast du 30 Sekunden, um „Behalten“ zu klicken. Sonst stellt DockFix den Zustand davor wieder her.</div></li>
           <li><span>🐢</span><div><strong>Sparmodus</strong>Bei zwei Monitoren begrenzt DockFix die Hz-Zahl, damit das Dock nicht überlastet ist.</div></li>
           <li><span>🚫</span><div><strong>Modi sperren</strong>Bleibt ein Monitor bei einer Hz-Zahl schwarz, sperrst du sie. DockFix nutzt sie nie wieder.</div></li>
           <li><span>🖥️</span><div><strong>Monitore abschalten</strong>Brauchst du nur einen Bildschirm, schaltest du die anderen ab und später wieder ein.</div></li>

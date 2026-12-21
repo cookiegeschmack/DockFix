@@ -75,6 +75,8 @@ struct Config: Codable {
     var allowDisplaySleep: Bool = false
     /// Abgeschaltete Monitore (Kennungen). DockFix schaltet sie auch nach dem Neu-Einstecken wieder ab.
     var disabledDisplays: [String] = []
+    /// Nach Änderungen in DockFix so lange fragen, ob sie bleiben sollen; 0 = nicht fragen.
+    var confirmSeconds: Double = 30
     /// Gesperrte Modi je Monitor (Kennung → Modus-Kennungen): Modi, bei denen der Monitor schwarz bleibt.
     var blockedModes: [String: [String]] = [:]
 
@@ -94,6 +96,7 @@ struct Config: Codable {
         signalRebuildDisplays = try c.decodeIfPresent([String].self, forKey: .signalRebuildDisplays) ?? []
         allowDisplaySleep = try c.decodeIfPresent(Bool.self, forKey: .allowDisplaySleep) ?? d.allowDisplaySleep
         disabledDisplays = try c.decodeIfPresent([String].self, forKey: .disabledDisplays) ?? []
+        confirmSeconds = try c.decodeIfPresent(Double.self, forKey: .confirmSeconds) ?? d.confirmSeconds
         blockedModes = try c.decodeIfPresent([String: [String]].self, forKey: .blockedModes) ?? [:]
     }
 
@@ -413,6 +416,11 @@ struct ProfileDisplay: Codable, Equatable {
     var pixelWidth: Int
     var pixelHeight: Int
     var hz: Double
+    /// Position in der Anordnung beim Speichern (Punkte). Fehlt bei älteren Profilen.
+    var x: Int?
+    var y: Int?
+    /// Hauptbildschirm (Menüleiste und Dock)
+    var main: Bool?
 
     init(id: CGDirectDisplayID, mode: CGDisplayMode) {
         key = displayKey(id)
@@ -422,6 +430,10 @@ struct ProfileDisplay: Codable, Equatable {
         pixelWidth = mode.pixelWidth
         pixelHeight = mode.pixelHeight
         hz = (mode.refreshRate * 100).rounded() / 100
+        let origin = CGDisplayBounds(id).origin
+        x = Int(origin.x)
+        y = Int(origin.y)
+        main = CGDisplayIsMain(id) != 0
     }
 
     func sameSize(_ m: CGDisplayMode) -> Bool {
@@ -438,6 +450,9 @@ struct Profile: Codable {
     /// Automatisch wiederherstellen, sobald alle Monitore des Profils verbunden sind.
     var auto: Bool
     var displays: [ProfileDisplay]
+    /// Tonausgabe und Mikrofon; nil = unverändert lassen.
+    var audioOutput: AudioChoice?
+    var audioInput: AudioChoice?
 
     init(name: String, auto: Bool = true, displays: [ProfileDisplay]) {
         self.name = name
@@ -450,6 +465,8 @@ struct Profile: Codable {
         name = try c.decode(String.self, forKey: .name)
         auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? true
         displays = try c.decodeIfPresent([ProfileDisplay].self, forKey: .displays) ?? []
+        audioOutput = try c.decodeIfPresent(AudioChoice.self, forKey: .audioOutput)
+        audioInput = try c.decodeIfPresent(AudioChoice.self, forKey: .audioInput)
     }
 
     /// Sind alle Monitore dieses Profils verbunden?
@@ -535,6 +552,11 @@ func applyProfileAndLimits(_ config: Config) -> (profile: Profile?, changed: Int
     }
     if externals.count >= config.minExternalDisplays {
         changed += enforceLimits(config, skipping: covered)
+    }
+    if let profile {
+        // Erst nach den Modi: Neue Auflösungen ändern die Größe der Bildschirme.
+        if applyProfileLayout(profile) { changed += 1 }
+        if applyProfileAudio(profile) { changed += 1 }
     }
     return (profile, changed)
 }

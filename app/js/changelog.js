@@ -7,6 +7,17 @@
 window.APP_CHANGELOG = [
   // @@CHANGELOG_START@@
   {
+    version: '1.5.0',
+    date: '2026-12-21',
+    title: 'Anordnung, Ton & Sicherheitsfrage',
+    items: [
+      '🧩 Anordnung: Alle Bildschirme erscheinen als Kacheln. Zum Verschieben einfach ziehen – sie rasten am Nachbarn ein. „Als Hauptbildschirm“ (oder Doppelklick) legt fest, wo Menüleiste und Dock sind.',
+      '💾 Profile merken sich jetzt auch Anordnung und Hauptbildschirm.',
+      '🔊 Ton je Profil: Tonausgabe und Mikrofon lassen sich pro Profil wählen. „Unverändert“ fasst den Ton nicht an.',
+      '⏱️ Sicherheitsfrage: Nach jeder Änderung in DockFix (Profil, Auflösung, Hz, Anordnung) hast du 30 Sekunden für „Behalten“. Ohne Antwort stellt DockFix den Zustand davor wieder her – auch wenn ein Monitor schwarz bleibt.'
+    ]
+  },
+  {
     version: '1.4.0',
     date: '2026-12-14',
     title: 'Monitore abschalten & Neu verbinden ohne Sperren',

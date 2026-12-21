@@ -138,3 +138,26 @@ table.displays { width: 100%; border-collapse: collapse; font-variant-numeric: t
 .switch input:focus-visible + .slider { outline: 2px solid var(--uf-accent); outline-offset: 2px; }
 .displays tr.off td { color: var(--uf-text-2); }
 .displays .hint-cell { font-size: 12.5px; }
+
+/* Anordnung */
+.arrangement {
+  position: relative; height: 240px; border-radius: 10px; overflow: hidden;
+  background: var(--uf-surface-2); border: 1px solid var(--uf-border);
+}
+.screen-tile {
+  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; padding: 4px; overflow: hidden; cursor: grab; touch-action: none;
+  border-radius: 5px; border: 2px solid transparent; background: #5d7fae; color: #fff; text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: left .15s, top .15s;
+}
+.screen-tile.main { box-shadow: inset 0 6px 0 rgba(255, 255, 255, .85), 0 1px 3px rgba(0, 0, 0, .25); }
+.screen-tile.selected { border-color: var(--uf-accent); outline: 2px solid rgba(255, 255, 255, .7); outline-offset: -4px; }
+.screen-tile.dragging { cursor: grabbing; opacity: .85; transition: none; z-index: 2; }
+.tile-name { font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tile-size { font-size: 10.5px; opacity: .85; white-space: nowrap; }
+.profile-audio { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.audio-pick { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--uf-text-2); }
+.audio-pick select {
+  font: inherit; font-size: 12.5px; max-width: 220px; padding: 2px 4px; border-radius: 6px;
+  border: 1px solid var(--uf-border); background: var(--uf-surface); color: var(--uf-text);
+}
