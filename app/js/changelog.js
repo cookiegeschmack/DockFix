@@ -9,7 +9,7 @@ window.APP_CHANGELOG = [
   {
     version: '1.5.0',
     date: '2026-12-21',
-    title: 'Anordnung, Ton & Sicherheitsfrage',
+    title: 'Neues Design, Anordnung & Ton',
     items: [
       '🧩 Anordnung: Alle Bildschirme erscheinen als Kacheln. Zum Verschieben einfach ziehen – sie rasten am Nachbarn ein. „Als Hauptbildschirm“ (oder Doppelklick) legt fest, wo Menüleiste und Dock sind.',
       '💾 Profile merken sich jetzt auch Anordnung und Hauptbildschirm.',
